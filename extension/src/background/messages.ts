@@ -72,7 +72,14 @@ import { setPendingSave, getPendingSave, getPendingSaveForTab, clearPendingSave 
 import { ExtensionError } from "../shared/errors";
 import { userFacingMessage } from "../shared/errors";
 import type { LoginItem, NewLoginItem } from "../vault/vault-types";
-import { extractOriginFromPageUrl } from "../domain/url";
+import {
+  extractOriginFromPageUrl,
+  normalizeUrl,
+  isIpOrLocalhost,
+  isNonDefaultPort,
+  formatHostPort,
+  getHostname,
+} from "../domain/url";
 import {
   getApiBaseUrlInfo,
   switchApiBaseUrl,
@@ -85,14 +92,12 @@ import {
 } from "../vault/mutation-coordinator";
 
 function defaultCredentialName(originOrUrl: string): string {
-  try {
-    const withProtocol = originOrUrl.includes("://")
-      ? originOrUrl
-      : `https://${originOrUrl}`;
-    return new URL(withProtocol).hostname.replace(/^www\./, "");
-  } catch {
-    return originOrUrl;
+  const url = normalizeUrl(originOrUrl);
+  if (!url) return originOrUrl;
+  if (isIpOrLocalhost(getHostname(url)) || isNonDefaultPort(url)) {
+    return formatHostPort(url);
   }
+  return getHostname(url).replace(/^www\./, "");
 }
 
 async function getTabUrl(tabId: number): Promise<string | null> {

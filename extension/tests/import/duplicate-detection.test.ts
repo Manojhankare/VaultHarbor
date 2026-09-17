@@ -54,4 +54,28 @@ describe("duplicate detection", () => {
     const resolved = resolveImportCounts(summary, "skip_duplicates");
     expect(resolved.importCount).toBe(1);
   });
+
+  it("same user on different IP ports is not a vault duplicate", () => {
+    const vault: VaultItemSummary[] = [
+      {
+        id: "ip-3002",
+        type: "login",
+        name: "194.163.191.46:3002",
+        subtitle: "admin@kraftbank.com",
+        uri: "http://194.163.191.46:3002",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    const records = [
+      loginRecord(
+        2,
+        "Lab app",
+        "http://194.163.191.46:8080",
+        "admin@kraftbank.com"
+      ),
+    ];
+    const summary = classifyImportRecords(records, vault, "Test");
+    expect(summary.duplicateCount).toBe(0);
+    expect(summary.newCount).toBe(1);
+  });
 });

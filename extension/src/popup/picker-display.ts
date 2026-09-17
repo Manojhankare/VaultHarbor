@@ -1,4 +1,12 @@
 import type { AutofillPrompt } from "../shared/matching-credentials";
+import {
+  normalizeUrl,
+  isIpOrLocalhost,
+  isNonDefaultPort,
+  formatHostPort,
+  getHostname,
+  bareHostname,
+} from "../domain/url";
 
 export type PickerItem = {
   id: string;
@@ -56,15 +64,6 @@ export function pickerPrimaryLabel(item: Pick<PickerItem, "name" | "username">):
   return item.username.trim() || item.name.trim() || "Login";
 }
 
-function hostnameFromUri(uri: string): string | null {
-  try {
-    const host = new URL(uri).hostname.toLowerCase();
-    return host || null;
-  } catch {
-    return null;
-  }
-}
-
 function stripWww(host: string): string {
   return host.replace(/^www\./i, "").toLowerCase();
 }
@@ -76,17 +75,44 @@ export function isHostnameLikeName(name: string): boolean {
   return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(n);
 }
 
-/** Custom vault name only — hide the site host you are already on. */
+/** Default IP / localhost / host:port titles are not custom vault labels. */
+export function isDefaultSiteName(name: string, uri: string): boolean {
+  const n = name.trim().toLowerCase();
+  if (!n) return false;
+  const url = normalizeUrl(uri);
+  if (!url) return false;
+  const host = getHostname(url);
+  const hostPort = formatHostPort(url).toLowerCase();
+  if (n === host || n === stripWww(host) || n === hostPort) return true;
+  if (bareHostname(n) === host) return true;
+  if (isIpOrLocalhost(host) && (n === host || n.startsWith(`${host}:`) || n.startsWith(`[${host}]:`))) {
+    return true;
+  }
+  return false;
+}
+
+function needsPortDistinction(uri: string): boolean {
+  const url = normalizeUrl(uri);
+  if (!url) return false;
+  return isIpOrLocalhost(getHostname(url)) || isNonDefaultPort(url);
+}
+
+/** Custom vault name, or host:port when IP/localhost/non-default-port needs distinction. */
 export function pickerSecondaryLabel(
   item: Pick<PickerItem, "name" | "username" | "uri">
 ): string | null {
   const primary = pickerPrimaryLabel(item);
   const name = item.name.trim();
-  if (!name || name === primary) return null;
-  if (isHostnameLikeName(name)) return null;
+  const url = normalizeUrl(item.uri);
+  const portLabel = url && needsPortDistinction(item.uri) ? formatHostPort(url) : null;
 
-  const host = hostnameFromUri(item.uri);
-  if (host && stripWww(host) === stripWww(name)) return null;
+  const hasCustomName =
+    Boolean(name) &&
+    name !== primary &&
+    !isHostnameLikeName(name) &&
+    !isDefaultSiteName(name, item.uri) &&
+    !(url && stripWww(getHostname(url)) === stripWww(name));
 
-  return name;
+  if (hasCustomName) return name;
+  return portLabel;
 }

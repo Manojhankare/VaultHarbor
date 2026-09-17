@@ -1,6 +1,23 @@
 import { isPublicSuffixOnly } from "./public-suffix";
-import { normalizeUrl, getHostname } from "./url";
+import {
+  normalizeUrl,
+  getHostname,
+  effectivePort,
+  requiresPortMatch,
+} from "./url";
 import type { LoginItem } from "../vault/vault-types";
+
+function hostsMatch(savedHost: string, pageHost: string): boolean {
+  if (savedHost === pageHost) return true;
+  return pageHost.endsWith(`.${savedHost}`);
+}
+
+function protocolAllowsFill(saved: URL, page: URL): boolean {
+  if (saved.protocol === "https:" && page.protocol === "http:") {
+    return false;
+  }
+  return true;
+}
 
 export function hostnameMatches(savedUri: string, pageUrl: string): boolean {
   const saved = normalizeUrl(savedUri);
@@ -11,22 +28,14 @@ export function hostnameMatches(savedUri: string, pageUrl: string): boolean {
   const pageHost = getHostname(page);
 
   if (isPublicSuffixOnly(savedHost)) return false;
+  if (!hostsMatch(savedHost, pageHost)) return false;
+  if (!protocolAllowsFill(saved, page)) return false;
 
-  if (savedHost === pageHost) {
-    if (saved.protocol === "https:" && page.protocol === "http:") {
-      return false;
-    }
-    return true;
+  if (requiresPortMatch(saved, page)) {
+    return effectivePort(saved) === effectivePort(page);
   }
 
-  if (pageHost.endsWith(`.${savedHost}`)) {
-    if (saved.protocol === "https:" && page.protocol === "http:") {
-      return false;
-    }
-    return true;
-  }
-
-  return false;
+  return true;
 }
 
 export function filterMatchingLogins(

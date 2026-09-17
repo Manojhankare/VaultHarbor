@@ -57,6 +57,43 @@ describe("picker labels", () => {
       })
     ).toBeNull();
   });
+
+  it("shows host:port for IP URIs when there is no custom name", () => {
+    expect(
+      pickerSecondaryLabel({
+        name: "194.163.191.46",
+        username: "admin@kraftbank.com",
+        uri: "http://194.163.191.46:3002",
+      })
+    ).toBe("194.163.191.46:3002");
+    expect(
+      pickerSecondaryLabel({
+        name: "194.163.191.46:3002",
+        username: "admin@kraftbank.com",
+        uri: "http://194.163.191.46:3002",
+      })
+    ).toBe("194.163.191.46:3002");
+  });
+
+  it("shows host:port for IPv6 URIs", () => {
+    expect(
+      pickerSecondaryLabel({
+        name: "::1",
+        username: "alice",
+        uri: "http://[::1]:3002",
+      })
+    ).toBe("[::1]:3002");
+  });
+
+  it("keeps a custom name over host:port on IP URIs", () => {
+    expect(
+      pickerSecondaryLabel({
+        name: "Kraftbank",
+        username: "admin@kraftbank.com",
+        uri: "http://194.163.191.46:3002",
+      })
+    ).toBe("Kraftbank");
+  });
 });
 
 describe("isHostnameLikeName", () => {

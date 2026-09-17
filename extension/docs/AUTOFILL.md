@@ -17,6 +17,9 @@ Implemented in `src/domain/matching.ts`:
 - Reject bare public suffixes (`com`, `co.uk`, …)
 - `https` saved credentials never fill into `http` pages
 - No substring / `includes()` matching
+- **Port** is required when the host is an IP, `localhost` / `*.localhost`, or either the saved URI or the page uses a non-default port (`:3002`, `:8080`, `:8443`, …). Effective ports are compared (`http`→80, `https`→443), so `https://github.com` still matches `https://github.com:443`
+- Normal websites on 80/443 are unchanged (subdomain matching still applies)
+- Save vs update “same site” and import duplicate detection use the same matcher
 
 ## Phishing resistance
 

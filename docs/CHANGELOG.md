@@ -2,6 +2,12 @@
 
 All notable VaultHarbor project changes. Update this file with each significant release or deployment change.
 
+## 2026-09-17 — Port-aware autofill for IPs and lab apps
+
+- Autofill, popup current-site, fill-from-popup, save/update, and import duplicates compare **port** when the host is an IP, `localhost`, or either side uses a non-default port — so `http://194.163.191.46:3002` no longer offers logins saved for `:8080`
+- Public sites on 80/443 are unchanged (hostname and subdomain matching, HTTPS→HTTP block)
+- New saves for those hosts default the item name to `host:port`; the picker shows `host:port` under the username when there is no custom vault name
+
 ## 2026-09-17 — Faster saves and phantom conflict prevention
 
 - Save, update, delete, and restore return after encrypted local persistence instead of waiting for the network
