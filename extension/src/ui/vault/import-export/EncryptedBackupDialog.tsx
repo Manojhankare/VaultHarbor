@@ -39,16 +39,18 @@ export function EncryptedBackupDialog({ onClose }: Props) {
   const [loading, setLoading] = useState(false);
   const [downloadedName, setDownloadedName] = useState<string | null>(null);
   const creatingRef = useRef(false);
+  const autoLockLeaseRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
+    const leaseId = autoLockLeaseRef.current;
     let cancelled = false;
     void (async () => {
-      await bg({ type: "PAUSE_AUTO_LOCK" });
-      if (cancelled) await bg({ type: "RESUME_AUTO_LOCK" });
+      await bg({ type: "PAUSE_AUTO_LOCK", leaseId });
+      if (cancelled) await bg({ type: "RESUME_AUTO_LOCK", leaseId });
     })();
     return () => {
       cancelled = true;
-      void bg({ type: "RESUME_AUTO_LOCK" });
+      void bg({ type: "RESUME_AUTO_LOCK", leaseId });
     };
   }, []);
 

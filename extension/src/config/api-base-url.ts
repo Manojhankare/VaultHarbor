@@ -8,8 +8,10 @@ import {
 } from "../shared/browser";
 import { DEFAULT_API_BASE_URL, STORAGE_KEYS } from "../shared/constants";
 import { lockVault } from "../vault/vault";
-import { wipeLocalVaultState } from "../vault/storage";
+import { getLocalDataOwnership, wipeLocalVaultState } from "../vault/storage";
 import { normalizeApiBaseUrl } from "../shared/api-url-validation";
+import { ExtensionError } from "../shared/errors";
+import { withVaultStateLock } from "../vault/mutation-coordinator";
 
 export { normalizeApiBaseUrl, isUnencryptedHttpUrl } from "../shared/api-url-validation";
 
@@ -91,21 +93,31 @@ export async function switchApiBaseUrl(
       return { url: current, isDefault: info.isDefault };
     }
 
-    if (await isAuthenticated()) {
-      await logoutAccount();
-    } else {
-      await lockVault();
-    }
+    return withVaultStateLock(async () => {
+      const ownership = await getLocalDataOwnership();
+      if (ownership.hasPending || ownership.hasConflict) {
+        throw new ExtensionError(
+          "PENDING_ACCOUNT_MISMATCH",
+          "Sync pending vault changes before switching servers."
+        );
+      }
 
-    await wipeLocalVaultState();
-    await storageLocalRemove([STORAGE_KEYS.DEVICE_ID]);
-    await clearSessionStateOnServerSwitch();
-    await persistApiBaseUrl(newUrl);
+      if (await isAuthenticated()) {
+        await logoutAccount({ stateLockHeld: true });
+      } else {
+        await lockVault();
+      }
 
-    return {
-      url: newUrl,
-      isDefault: newUrl === DEFAULT_API_BASE_URL,
-    };
+      await wipeLocalVaultState();
+      await storageLocalRemove([STORAGE_KEYS.DEVICE_ID]);
+      await clearSessionStateOnServerSwitch();
+      await persistApiBaseUrl(newUrl);
+
+      return {
+        url: newUrl,
+        isDefault: newUrl === DEFAULT_API_BASE_URL,
+      };
+    });
   } finally {
     release();
   }

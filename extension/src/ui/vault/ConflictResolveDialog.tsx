@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bg } from "../../popup/api";
 import { LoadingButton, LoadingSpinner } from "../../popup/components/LoadingSpinner";
 import type { ConflictDiffSummary } from "../../shared/messages";
@@ -19,6 +19,9 @@ function resolvingLabel(
 }
 
 export function ConflictResolveDialog({ onClose, onResolve }: Props) {
+  const onCloseRef = useRef(onClose);
+  const autoLockLeaseRef = useRef(crypto.randomUUID());
+  onCloseRef.current = onClose;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<ConflictDiffSummary | null>(null);
@@ -27,9 +30,10 @@ export function ConflictResolveDialog({ onClose, onResolve }: Props) {
   );
 
   useEffect(() => {
-    void bg({ type: "PAUSE_AUTO_LOCK" });
+    const leaseId = autoLockLeaseRef.current;
+    void bg({ type: "PAUSE_AUTO_LOCK", leaseId });
     return () => {
-      void bg({ type: "RESUME_AUTO_LOCK" });
+      void bg({ type: "RESUME_AUTO_LOCK", leaseId });
     };
   }, []);
 
@@ -43,6 +47,10 @@ export function ConflictResolveDialog({ onClose, onResolve }: Props) {
       setLoading(false);
       if (!res.ok) {
         setError(res.error ?? "Could not load conflict details");
+        return;
+      }
+      if (!res.data) {
+        onCloseRef.current();
         return;
       }
       setDetails(res.data ?? null);

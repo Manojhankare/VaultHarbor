@@ -64,6 +64,7 @@ export type EncryptedVaultMeta = {
   recovery_salt?: string | null;
   recovery_kdf_algorithm?: string | null;
   recovery_kdf_iterations?: number | null;
+  ownerUserId?: string;
 };
 
 export type VaultListFilter = "all" | "login" | "secure_note" | "trash" | "other";

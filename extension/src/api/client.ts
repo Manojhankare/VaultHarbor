@@ -12,19 +12,33 @@ export type RequestOptions = {
   ifNoneMatch?: string;
 };
 
+export type AuthRequestContext = {
+  ownerUserId: string | null;
+  generation: number;
+};
+
 let refreshPromise: Promise<string | null> | null = null;
 let getRefreshToken: (() => Promise<string | null>) | null = null;
 let onTokensRefreshed: ((access: string, refresh: string, expiresIn: number) => Promise<void>) | null = null;
 let onAuthFailure: (() => Promise<void>) | null = null;
+let getAuthContext: (() => Promise<AuthRequestContext>) | null = null;
+let isAuthContextCurrent:
+  | ((context: AuthRequestContext) => Promise<boolean>)
+  | null = null;
+let refreshContextKey: string | null = null;
 
 export function configureAuthHandlers(handlers: {
   getRefreshToken: () => Promise<string | null>;
   onTokensRefreshed: (access: string, refresh: string, expiresIn: number) => Promise<void>;
   onAuthFailure: () => Promise<void>;
+  getAuthContext: () => Promise<AuthRequestContext>;
+  isAuthContextCurrent: (context: AuthRequestContext) => Promise<boolean>;
 }): void {
   getRefreshToken = handlers.getRefreshToken;
   onTokensRefreshed = handlers.onTokensRefreshed;
   onAuthFailure = handlers.onAuthFailure;
+  getAuthContext = handlers.getAuthContext;
+  isAuthContextCurrent = handlers.isAuthContextCurrent;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiError> {
@@ -41,13 +55,18 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message, details, requestId);
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+async function refreshAccessToken(
+  context: AuthRequestContext
+): Promise<string | null> {
   if (!getRefreshToken || !onTokensRefreshed) {
     return null;
   }
-  if (!refreshPromise) {
+  const contextKey = `${context.ownerUserId ?? "none"}:${context.generation}`;
+  if (!refreshPromise || refreshContextKey !== contextKey) {
+    refreshContextKey = contextKey;
     refreshPromise = (async () => {
       try {
+        if (!(await isAuthContextCurrent?.(context))) return null;
         const refreshToken = await getRefreshToken!();
         if (!refreshToken) {
           await onAuthFailure!();
@@ -68,6 +87,7 @@ async function refreshAccessToken(): Promise<string | null> {
           refresh_token: string;
           expires_in: number;
         };
+        if (!(await isAuthContextCurrent?.(context))) return null;
         await onTokensRefreshed!(
           data.access_token,
           data.refresh_token,
@@ -76,6 +96,7 @@ async function refreshAccessToken(): Promise<string | null> {
         return data.access_token;
       } finally {
         refreshPromise = null;
+        refreshContextKey = null;
       }
     })();
   }
@@ -94,6 +115,10 @@ export async function apiRequest<T>(
     skipAuth = false,
     ifNoneMatch,
   } = options;
+  const authContext =
+    accessToken && !skipAuth && getAuthContext
+      ? await getAuthContext()
+      : null;
 
   const baseUrl = await getApiBaseUrl();
   const url = `${baseUrl}${path}`;
@@ -131,8 +156,14 @@ export async function apiRequest<T>(
     ) {
       const err = await parseErrorResponse(response.clone());
       if (err.code === "ACCESS_TOKEN_EXPIRED") {
-        const newToken = await refreshAccessToken();
-        if (newToken) {
+        const newToken = authContext
+          ? await refreshAccessToken(authContext)
+          : null;
+        if (
+          newToken &&
+          authContext &&
+          (await isAuthContextCurrent?.(authContext))
+        ) {
           requestHeaders["Authorization"] = `Bearer ${newToken}`;
           response = await fetch(url, {
             method,

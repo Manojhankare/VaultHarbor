@@ -85,6 +85,13 @@ export async function getUserEmail(): Promise<string | null> {
   return (data[STORAGE_KEYS.USER_EMAIL] as string) ?? null;
 }
 
+export async function getUserId(): Promise<string | null> {
+  const data = await storageLocalGet<Record<string, unknown>>([
+    STORAGE_KEYS.USER_ID,
+  ]);
+  return (data[STORAGE_KEYS.USER_ID] as string) ?? null;
+}
+
 export async function isAuthenticated(): Promise<boolean> {
   const { refreshToken } = await getTokens();
   return refreshToken !== null;

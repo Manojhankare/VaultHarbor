@@ -25,6 +25,7 @@ def test_sync_reports_revision(client):
     sync = client.get("/api/v1/sync", headers={"Authorization": f"Bearer {token}"})
     assert sync.status_code == 200
     body = sync.get_json()
+    assert body["has_vault"] is True
     assert body["current_revision"] == 2
     assert len(body["changes"]) >= 2
 
@@ -65,3 +66,21 @@ def test_concurrent_update_only_one_succeeds(client, app):
 
     statuses = sorted([resp_a.status_code, resp_b.status_code])
     assert statuses == [200, 409]
+
+
+def test_sync_reports_remote_vault_deletion(client):
+    token = _auth(client, "sync-delete@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    client.put("/api/v1/vault", json=vault_payload(), headers=headers)
+    deleted = client.delete(
+        "/api/v1/vault",
+        json={"password": STRONG_PASSWORD, "confirm": "DELETE"},
+        headers=headers,
+    )
+    assert deleted.status_code == 204
+
+    sync = client.get("/api/v1/sync?since_revision=1", headers=headers)
+    assert sync.status_code == 200
+    body = sync.get_json()
+    assert body["has_vault"] is False
+    assert body["current_revision"] == 0

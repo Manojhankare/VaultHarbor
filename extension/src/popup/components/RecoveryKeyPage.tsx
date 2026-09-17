@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bg } from "../api";
 
 type Props = {
@@ -14,11 +14,13 @@ export function RecoveryKeyPage({
 }: Props) {
   const [confirmed, setConfirmed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const autoLockLeaseRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
-    void bg({ type: "PAUSE_AUTO_LOCK" });
+    const leaseId = autoLockLeaseRef.current;
+    void bg({ type: "PAUSE_AUTO_LOCK", leaseId });
     return () => {
-      void bg({ type: "RESUME_AUTO_LOCK" });
+      void bg({ type: "RESUME_AUTO_LOCK", leaseId });
     };
   }, []);
 

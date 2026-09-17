@@ -36,6 +36,7 @@ import {
   setAutoLockMinutes,
   pauseAutoLock,
   resumeAutoLock,
+  isAutoLockPaused,
   shouldAutoLockNow,
 } from "../../src/vault/auto-lock";
 
@@ -179,5 +180,13 @@ describe("auto-lock", () => {
     );
     expect(data[STORAGE_KEYS.AUTO_LOCK_PAUSED]).toBeUndefined();
     expect(typeof data[STORAGE_KEYS.LAST_VAULT_ACTIVITY_AT]).toBe("number");
+  });
+
+  it("keeps auto-lock paused until every lease is released", async () => {
+    await Promise.all([pauseAutoLock("dialog-a"), pauseAutoLock("dialog-b")]);
+    await resumeAutoLock("dialog-a");
+    expect(await isAutoLockPaused()).toBe(true);
+    await resumeAutoLock("dialog-b");
+    expect(await isAutoLockPaused()).toBe(false);
   });
 });

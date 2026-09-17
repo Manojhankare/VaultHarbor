@@ -33,7 +33,10 @@ export const AUTO_LOCK_ACTIVITY_MESSAGES = new Set<string>([
   "ADD_SECURE_NOTE",
   "UPDATE_VAULT_ITEM",
   "DELETE_VAULT_ITEM",
+  "DELETE_VAULT_ITEMS",
+  "PURGE_VAULT_ITEMS",
   "RESTORE_VAULT_ITEM",
+  "RESTORE_VAULT_ITEMS",
   "LIST_CREDENTIALS",
   "GET_CREDENTIAL",
   "ADD_CREDENTIAL",
@@ -176,15 +179,44 @@ export async function isAutoLockPaused(): Promise<boolean> {
   const data = await storageSessionGet<Record<string, unknown>>([
     STORAGE_KEYS.AUTO_LOCK_PAUSED,
   ]);
-  return data[STORAGE_KEYS.AUTO_LOCK_PAUSED] === true;
+  const value = data[STORAGE_KEYS.AUTO_LOCK_PAUSED];
+  return value === true || (Array.isArray(value) && value.length > 0);
 }
 
-export async function pauseAutoLock(): Promise<void> {
-  await storageSessionSet({ [STORAGE_KEYS.AUTO_LOCK_PAUSED]: true });
+let pauseLeaseTail: Promise<void> = Promise.resolve();
+
+function updatePauseLeases(update: (leases: Set<string>) => void): Promise<void> {
+  const run = pauseLeaseTail.then(async () => {
+    const data = await storageSessionGet<Record<string, unknown>>([
+      STORAGE_KEYS.AUTO_LOCK_PAUSED,
+    ]);
+    const stored = data[STORAGE_KEYS.AUTO_LOCK_PAUSED];
+    const leases = new Set(
+      Array.isArray(stored)
+        ? stored.filter((value): value is string => typeof value === "string")
+        : stored === true
+          ? ["legacy"]
+          : []
+    );
+    update(leases);
+    if (leases.size === 0) {
+      await storageSessionRemove([STORAGE_KEYS.AUTO_LOCK_PAUSED]);
+    } else {
+      await storageSessionSet({
+        [STORAGE_KEYS.AUTO_LOCK_PAUSED]: Array.from(leases),
+      });
+    }
+  });
+  pauseLeaseTail = run.catch(() => undefined);
+  return run;
 }
 
-export async function resumeAutoLock(): Promise<void> {
-  await storageSessionRemove([STORAGE_KEYS.AUTO_LOCK_PAUSED]);
+export async function pauseAutoLock(leaseId = "legacy"): Promise<void> {
+  await updatePauseLeases((leases) => leases.add(leaseId));
+}
+
+export async function resumeAutoLock(leaseId = "legacy"): Promise<void> {
+  await updatePauseLeases((leases) => leases.delete(leaseId));
   await touchVaultActivity();
 }
 

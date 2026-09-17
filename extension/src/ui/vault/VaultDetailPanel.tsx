@@ -177,7 +177,11 @@ export function VaultDetailPanel({
   async function remove() {
     setActionBusy(true);
     try {
-      const res = await bg({ type: "DELETE_VAULT_ITEM", id: itemId });
+      const res = await bg(
+        trashed
+          ? { type: "PURGE_VAULT_ITEMS", ids: [itemId] }
+          : { type: "DELETE_VAULT_ITEM", id: itemId }
+      );
       if (res.ok) onDeleted();
       else onError(res.error ?? "Delete failed");
     } finally {
@@ -331,26 +335,52 @@ export function VaultDetailPanel({
       <div className="vh-detail-actions-grid">
         {trashed ? (
           <>
-            <LoadingButton
-              type="button"
-              className="btn vh-detail-action vh-detail-action--primary"
-              loading={actionBusy}
-              loadingLabel="Restoring…"
-              disabled={actionBusy}
-              onClick={() => void restore()}
-            >
-              <IconRestore size={16} /> Restore
-            </LoadingButton>
-            <LoadingButton
-              type="button"
-              className="btn vh-detail-action vh-detail-action--danger"
-              loading={actionBusy}
-              loadingLabel="Deleting…"
-              disabled={actionBusy}
-              onClick={() => void remove()}
-            >
-              <IconTrash size={16} /> Delete
-            </LoadingButton>
+            {confirmDelete ? (
+              <>
+                <div className="vh-detail-notice vh-detail-notice--warn">
+                  This permanently deletes the item and cannot be undone.
+                </div>
+                <LoadingButton
+                  type="button"
+                  className="btn vh-detail-action vh-detail-action--danger"
+                  loading={actionBusy}
+                  loadingLabel="Permanently deleting…"
+                  disabled={actionBusy}
+                  onClick={() => void remove()}
+                >
+                  <IconTrash size={16} /> Yes, permanently delete
+                </LoadingButton>
+                <button
+                  type="button"
+                  className="btn btn-secondary vh-detail-action"
+                  disabled={actionBusy}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <LoadingButton
+                  type="button"
+                  className="btn vh-detail-action vh-detail-action--primary"
+                  loading={actionBusy}
+                  loadingLabel="Restoring…"
+                  disabled={actionBusy}
+                  onClick={() => void restore()}
+                >
+                  <IconRestore size={16} /> Restore
+                </LoadingButton>
+                <button
+                  type="button"
+                  className="btn vh-detail-action vh-detail-action--danger"
+                  disabled={actionBusy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <IconTrash size={16} /> Permanently delete
+                </button>
+              </>
+            )}
           </>
         ) : (
           <>

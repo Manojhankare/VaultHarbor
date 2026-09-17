@@ -51,6 +51,7 @@ def get_sync_state(
     ]
 
     return SyncResponse(
+        has_vault=vault is not None,
         current_revision=current_revision,
         vault_version=vault_version,
         changes=changes,

@@ -94,6 +94,34 @@ describe("analyzeVaultConflict", () => {
     expect(result.rows[0]!.status).toBe("deleted_local");
     expect(conflictStatusLabel("deleted_local")).toBe("Deleted here");
   });
+
+  it("detects nested custom-field changes without key-order false positives", () => {
+    const meta = {
+      localRevision: 1,
+      remoteRevision: 2,
+      createdAt: "2026-09-17T00:00:00.000Z",
+    };
+    const localItem = login("nested", "Nested", "2026-08-01T10:00:00.000Z", {
+      custom_fields: {
+        profile: { region: "us", flags: ["a", "b"] },
+      } as unknown as Record<string, string>,
+    });
+    const reordered = login("nested", "Nested", "2026-08-01T10:00:00.000Z", {
+      custom_fields: {
+        profile: { flags: ["a", "b"], region: "us" },
+      } as unknown as Record<string, string>,
+    });
+    expect(analyzeVaultConflict(doc([localItem]), doc([reordered]), meta).totalDifferences)
+      .toBe(0);
+
+    const changed = login("nested", "Nested", "2026-08-01T10:00:00.000Z", {
+      custom_fields: {
+        profile: { flags: ["a", "c"], region: "us" },
+      } as unknown as Record<string, string>,
+    });
+    expect(analyzeVaultConflict(doc([localItem]), doc([changed]), meta).totalDifferences)
+      .toBe(1);
+  });
 });
 
 describe("rowMatchesConflictFilter", () => {

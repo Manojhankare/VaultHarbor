@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const storageMocks = vi.hoisted(() => ({
+  getLatestPendingChange: vi.fn(),
+  saveVaultAndPending: vi.fn(),
+  completePendingUpload: vi.fn(),
+}));
+
 vi.mock("../../src/auth/tokens", () => ({
   getAccessToken: vi.fn(),
+  getUserId: vi.fn().mockResolvedValue("user-1"),
 }));
 
 vi.mock("../../src/devices/device", () => ({
@@ -40,7 +47,13 @@ vi.mock("../../src/vault/storage", () => ({
   clearConflicts: vi.fn(),
   getPendingChangeCount: vi.fn().mockResolvedValue(0),
   addPendingChange: vi.fn(),
+  listPendingChanges: vi.fn().mockResolvedValue([]),
+  getLatestPendingChange: storageMocks.getLatestPendingChange,
+  saveVaultAndPending: storageMocks.saveVaultAndPending,
+  completePendingUpload: storageMocks.completePendingUpload,
+  saveConflictState: vi.fn(),
   clearPendingChange: vi.fn(),
+  clearPendingChanges: vi.fn(),
   wipeLocalVaultState: vi.fn(),
 }));
 
@@ -51,6 +64,15 @@ import { syncAfterImport } from "../../src/sync/sync";
 describe("syncAfterImport", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    let pending: unknown = null;
+    storageMocks.getLatestPendingChange.mockImplementation(async () => pending);
+    storageMocks.saveVaultAndPending.mockImplementation(async (_meta, next) => {
+      pending = next;
+    });
+    storageMocks.completePendingUpload.mockResolvedValue({
+      hasNewerPending: false,
+      ownerMismatch: false,
+    });
   });
 
   it("returns auth error when not signed in", async () => {

@@ -102,9 +102,7 @@ export function UnlockPage({ onSuccess, onForgotMaster, onLogout, isPopup = fals
         <button
           type="button"
           className="link"
-          onClick={() => {
-            void bg({ type: "LOGOUT" }).then(() => onLogout());
-          }}
+          onClick={onLogout}
         >
           Log out
         </button>

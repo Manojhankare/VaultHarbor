@@ -22,7 +22,8 @@ export type ExtensionErrorCode =
   | "EXPORT_SESSION_NOT_FOUND"
   | "EXPORT_SESSION_EXPIRED"
   | "EXPORT_CHUNK_INVALID"
-  | "VAULT_CONFLICT";
+  | "VAULT_CONFLICT"
+  | "PENDING_ACCOUNT_MISMATCH";
 
 export class ExtensionError extends Error {
   readonly code: ExtensionErrorCode;
@@ -79,7 +80,7 @@ export function userFacingMessage(err: unknown): string {
       case "INVALID_CREDENTIALS":
         return "Invalid email or password.";
       case "VAULT_REVISION_CONFLICT":
-        return "Vault was changed on another device.";
+        return "Your vault is out of date. Open the vault to finish syncing.";
       case "VAULT_NOT_FOUND":
         return "No vault found yet.";
       case "ACCESS_TOKEN_EXPIRED":

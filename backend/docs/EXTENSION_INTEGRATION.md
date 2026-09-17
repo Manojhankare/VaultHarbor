@@ -153,7 +153,9 @@ GET /api/v1/sync?since_revision=15
 Authorization: Bearer <access_token>
 ```
 
-If `current_revision` > local revision, fetch the vault.
+If `has_vault` is `false`, fetch the vault and apply the resulting 404 as a
+remote deletion even when the local revision is positive. Otherwise, if
+`current_revision` > local revision, fetch the vault.
 
 ### 9. Continue using local vault
 

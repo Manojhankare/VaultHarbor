@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bg } from "../api";
 import { CredentialRow } from "../components/CredentialRow";
 import type { MenuAction } from "../components/CredentialRowMenu";
@@ -10,7 +10,10 @@ import { AddCredentialPage } from "./AddCredentialPage";
 import { CredentialDetailPage } from "./CredentialDetailPage";
 import { RecoveryKeyPage } from "../components/RecoveryKeyPage";
 import { PasswordGenerator } from "../components/PasswordGenerator";
-import type { CredentialSummary } from "../../shared/messages";
+import {
+  isExtensionPageEvent,
+  type CredentialSummary,
+} from "../../shared/messages";
 import type { LoginItem } from "../../vault/vault-types";
 import { isValidHttpUrl } from "../../shared/favicon";
 import { openVaultAppTab } from "../../shared/open-vault-tab";
@@ -51,18 +54,35 @@ export function VaultPage({
   const [generatedRecoveryKey, setGeneratedRecoveryKey] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const loadRequestRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequestRef.current;
     const [listRes, siteRes] = await Promise.all([
       bg<CredentialSummary[]>({ type: "LIST_CREDENTIALS", query }),
       bg<SiteInfo | null>({ type: "GET_CURRENT_SITE" }),
     ]);
+    if (requestId !== loadRequestRef.current) return;
     if (listRes.ok && listRes.data) setItems(listRes.data);
     if (siteRes.ok) setSite(siteRes.data ?? null);
   }, [query]);
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  useEffect(() => {
+    function onRuntimeMessage(message: unknown) {
+      if (
+        isExtensionPageEvent(message) &&
+        (message.type === "VAULT_DATA_CHANGED" ||
+          message.reason === "remote_applied")
+      ) {
+        void load();
+      }
+    }
+    chrome.runtime.onMessage.addListener(onRuntimeMessage);
+    return () => chrome.runtime.onMessage.removeListener(onRuntimeMessage);
   }, [load]);
 
   useEffect(() => {
@@ -94,7 +114,6 @@ export function VaultPage({
   }
 
   async function handleLogout() {
-    await bg({ type: "LOGOUT" });
     onLogout();
   }
 
@@ -144,7 +163,6 @@ export function VaultPage({
     if (res.ok) {
       setPendingDeleteId(null);
       void load();
-      onRefresh();
     } else {
       setBannerError(res.error ?? "Delete failed");
     }
@@ -234,7 +252,6 @@ export function VaultPage({
         onSaved={() => {
           setView("list");
           void load();
-          onRefresh();
         }}
       />
     );

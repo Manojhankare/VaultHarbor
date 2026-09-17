@@ -1,4 +1,11 @@
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  StrictMode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { bg } from "./api";
 import "./styles.css";
@@ -59,6 +66,22 @@ function PickerApp() {
   const [ready, setReady] = useState(pickerBlocking);
   const [activeIndex, setActiveIndex] = useState(0);
   const [unlocking, setUnlocking] = useState(false);
+  const pick = useCallback((id: string) => {
+    notifyParent("PICK_CREDENTIAL", { id });
+  }, []);
+  const close = useCallback(() => {
+    notifyParent("CLOSE_PICKER");
+  }, []);
+  const openAccountUi = useCallback(async () => {
+    if (unlocking) return;
+    setUnlocking(true);
+    try {
+      const res = await bg({ type: "OPEN_UNLOCK_UI" });
+      if (res.ok) close();
+    } finally {
+      setUnlocking(false);
+    }
+  }, [close, unlocking]);
 
   useEffect(() => {
     if (pickerBlocking) return;
@@ -92,7 +115,7 @@ function PickerApp() {
     const observer = new ResizeObserver(postHeight);
     observer.observe(rootRef.current);
     return () => observer.disconnect();
-  }, [ready, items, pickerBlocking]);
+  }, [ready, items]);
 
   useEffect(() => {
     function onMsg(event: MessageEvent) {
@@ -118,7 +141,7 @@ function PickerApp() {
     }
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
-  }, [items, activeIndex, pickerBlocking, unlocking]);
+  }, [items, activeIndex, openAccountUi, pick]);
 
   useEffect(() => {
     document
@@ -126,28 +149,9 @@ function PickerApp() {
       ?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
-  function pick(id: string) {
-    notifyParent("PICK_CREDENTIAL", { id });
-  }
-
-  function close() {
-    notifyParent("CLOSE_PICKER");
-  }
-
   function openVault() {
     void openVaultAppTab();
     close();
-  }
-
-  async function openAccountUi() {
-    if (unlocking) return;
-    setUnlocking(true);
-    try {
-      const res = await bg({ type: "OPEN_UNLOCK_UI" });
-      if (res.ok) close();
-    } finally {
-      setUnlocking(false);
-    }
   }
 
   if (!ready) {

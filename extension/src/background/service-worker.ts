@@ -16,9 +16,11 @@ import {
   SYNC_POLL_MINUTES,
 } from "../shared/constants";
 import { clearAlarm, createAlarm } from "../shared/browser";
-import { syncNow } from "../sync/sync";
+import { resumePendingVaultUpload, syncNow } from "../sync/sync";
 import { loadDecryptedFromStorage } from "../vault/vault";
 import type { BackgroundRequest } from "../shared/messages";
+import { getUserId } from "../auth/tokens";
+import { backfillLocalStateOwner } from "../vault/storage";
 
 initAuthClient();
 
@@ -29,7 +31,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   void setupAlarms();
-  void loadDecryptedFromStorage();
+  void restoreLocalSyncState();
   void refreshLockHint();
 });
 
@@ -74,6 +76,9 @@ chrome.runtime.onMessage.addListener(
     if (message.target === "offscreen") {
       return false;
     }
+    if (message.target === "extension-pages") {
+      return false;
+    }
     void handleBackgroundMessage(message, sender).then(sendResponse);
     return true;
   }
@@ -93,5 +98,11 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
   }
 });
 
+async function restoreLocalSyncState(): Promise<void> {
+  await backfillLocalStateOwner(await getUserId());
+  await loadDecryptedFromStorage();
+  await resumePendingVaultUpload();
+}
+
 void setupAlarms();
-void loadDecryptedFromStorage();
+void restoreLocalSyncState();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bg } from "../api";
 import { LoadingScreen } from "../components/LoadingSpinner";
 import type { LoginItem } from "../../vault/vault-types";
@@ -15,12 +15,19 @@ export function CredentialDetailPage({ id, onBack }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const detailRequestRef = useRef(0);
 
   useEffect(() => {
+    const requestId = ++detailRequestRef.current;
+    setItem(null);
     void (async () => {
       const res = await bg<LoginItem>({ type: "GET_CREDENTIAL", id });
+      if (requestId !== detailRequestRef.current) return;
       if (res.ok && res.data) setItem(res.data);
     })();
+    return () => {
+      detailRequestRef.current += 1;
+    };
   }, [id]);
 
   async function save(updated: LoginItem) {

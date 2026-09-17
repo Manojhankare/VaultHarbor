@@ -23,6 +23,47 @@ export type SyncStatus = {
   hasConflict: boolean;
 };
 
+export type VaultSyncEventReason =
+  | "status_changed"
+  | "remote_applied"
+  | "conflict_created";
+
+export type VaultSyncEvent = {
+  type: "VAULT_SYNC_EVENT";
+  target: "extension-pages";
+  reason: VaultSyncEventReason;
+};
+
+export type VaultDataChangedReason =
+  | "conflict_resolved"
+  | "import_completed";
+
+export type VaultDataChangedEvent = {
+  type: "VAULT_DATA_CHANGED";
+  target: "extension-pages";
+  reason: VaultDataChangedReason;
+};
+
+export type ExtensionPageEvent = VaultSyncEvent | VaultDataChangedEvent;
+
+export function isExtensionPageEvent(message: unknown): message is ExtensionPageEvent {
+  if (!message || typeof message !== "object") return false;
+  const candidate = message as Partial<ExtensionPageEvent>;
+  if (candidate.target !== "extension-pages") return false;
+  if (candidate.type === "VAULT_SYNC_EVENT") {
+    return (
+      candidate.reason === "status_changed" ||
+      candidate.reason === "remote_applied" ||
+      candidate.reason === "conflict_created"
+    );
+  }
+  return (
+    candidate.type === "VAULT_DATA_CHANGED" &&
+    (candidate.reason === "conflict_resolved" ||
+      candidate.reason === "import_completed")
+  );
+}
+
 export type { ConflictDiffSummary } from "../sync/conflict-diff";
 
 export type BackgroundRequest =
@@ -44,7 +85,10 @@ export type BackgroundRequest =
   | { type: "ADD_SECURE_NOTE"; item: NewSecureNoteItem }
   | { type: "UPDATE_VAULT_ITEM"; item: VaultItem }
   | { type: "DELETE_VAULT_ITEM"; id: string }
+  | { type: "DELETE_VAULT_ITEMS"; ids: string[] }
+  | { type: "PURGE_VAULT_ITEMS"; ids: string[] }
   | { type: "RESTORE_VAULT_ITEM"; id: string }
+  | { type: "RESTORE_VAULT_ITEMS"; ids: string[] }
   | { type: "GET_SYNC_STATUS" }
   | { type: "GET_CONFLICT_DETAILS" }
   | { type: "GET_CURRENT_SITE" }
@@ -92,8 +136,8 @@ export type BackgroundRequest =
   | { type: "SET_AUTO_LOCK_SETTINGS"; minutes: number }
   | { type: "DISABLE_AUTO_LOCK_SESSION" }
   | { type: "ENABLE_AUTO_LOCK_SESSION" }
-  | { type: "PAUSE_AUTO_LOCK" }
-  | { type: "RESUME_AUTO_LOCK" };
+  | { type: "PAUSE_AUTO_LOCK"; leaseId: string }
+  | { type: "RESUME_AUTO_LOCK"; leaseId: string };
 
 export type { ExportScope };
 

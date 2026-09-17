@@ -137,16 +137,18 @@ export function ImportWizardModal({ intent = "import", onClose, onDone }: Props)
   const [pickedImport, setPickedImport] = useState<File | null>(null);
   const [readingImport, setReadingImport] = useState(false);
   const readingImportRef = useRef(false);
+  const autoLockLeaseRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
+    const leaseId = autoLockLeaseRef.current;
     let cancelled = false;
     void (async () => {
-      await bg({ type: "PAUSE_AUTO_LOCK" });
-      if (cancelled) await bg({ type: "RESUME_AUTO_LOCK" });
+      await bg({ type: "PAUSE_AUTO_LOCK", leaseId });
+      if (cancelled) await bg({ type: "RESUME_AUTO_LOCK", leaseId });
     })();
     return () => {
       cancelled = true;
-      void bg({ type: "RESUME_AUTO_LOCK" });
+      void bg({ type: "RESUME_AUTO_LOCK", leaseId });
     };
   }, []);
 

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { bg } from "../../popup/api";
+import { bg, notifyVaultDataChanged } from "../../popup/api";
 import type { AuthUnlockedProps } from "../AuthRoot";
-import type { SyncStatus, VaultItemSummary } from "../../shared/messages";
+import type {
+  SyncStatus,
+  VaultItemSummary,
+} from "../../shared/messages";
+import { isExtensionPageEvent } from "../../shared/messages";
 import type { LoginItem, SecureNoteItem, VaultItem, VaultListFilter, VaultListSort } from "../../vault/vault-types";
 import { PasswordGenerator } from "../../popup/components/PasswordGenerator";
 import { RecoveryKeyPage } from "../../popup/components/RecoveryKeyPage";
@@ -82,10 +86,15 @@ export function VaultManagerApp({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkBusyLabel, setBulkBusyLabel] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
+  const countRequestRef = useRef(0);
+  const syncRequestRef = useRef(0);
 
   const filter: VaultListFilter = nav === "trash" ? "trash" : tab;
 
   const loadList = useCallback(async () => {
+    const requestId = ++listRequestRef.current;
     setListLoading(true);
     const res = await bg<VaultItemSummary[]>({
       type: "LIST_VAULT_ITEMS",
@@ -93,13 +102,16 @@ export function VaultManagerApp({
       filter,
       sort,
     });
+    if (requestId !== listRequestRef.current) return;
     if (res.ok && res.data) setItems(res.data);
     else setBannerError(res.error ?? "Could not load vault items.");
     setListLoading(false);
   }, [query, filter, sort, nav]);
 
   const loadSync = useCallback(async () => {
+    const requestId = ++syncRequestRef.current;
     const res = await bg<SyncStatus>({ type: "GET_SYNC_STATUS" });
+    if (requestId !== syncRequestRef.current) return;
     if (res.ok && res.data) {
       setPending(res.data.pendingChanges);
       setHasConflict(res.data.hasConflict);
@@ -107,23 +119,37 @@ export function VaultManagerApp({
   }, []);
 
   const loadTabCounts = useCallback(async () => {
-    const tabs: ItemTab[] = ["all", "login", "secure_note", "other"];
-    const results = await Promise.all(
-      tabs.map((tabId) =>
-        bg<VaultItemSummary[]>({
-          type: "LIST_VAULT_ITEMS",
-          query: "",
-          filter: tabId,
-          sort: "name",
-        })
-      )
-    );
-    const counts: TabCounts = { all: 0, login: 0, secure_note: 0, other: 0 };
-    tabs.forEach((tabId, index) => {
-      const res = results[index];
-      if (res?.ok && res.data) counts[tabId] = res.data.length;
+    const requestId = ++countRequestRef.current;
+    const res = await bg<VaultItemSummary[]>({
+      type: "LIST_VAULT_ITEMS",
+      query: "",
+      filter: "all",
+      sort: "name",
     });
+    if (requestId !== countRequestRef.current || !res.ok || !res.data) return;
+    const counts: TabCounts = { all: 0, login: 0, secure_note: 0, other: 0 };
+    counts.all = res.data.length;
+    for (const item of res.data) {
+      if (item.type === "login") counts.login += 1;
+      else if (item.type === "secure_note") counts.secure_note += 1;
+      else counts.other += 1;
+    }
     setTabCounts(counts);
+  }, []);
+
+  const loadDetail = useCallback(async (id: string, openEditor = false) => {
+    const requestId = ++detailRequestRef.current;
+    if (!openEditor) setDetailLoading(true);
+    const res = await bg<VaultItem>({ type: "GET_VAULT_ITEM", id });
+    if (requestId !== detailRequestRef.current) return;
+    setDetailLoading(false);
+    if (res.ok && res.data) {
+      setDetail(res.data);
+      if (openEditor) setEditOpen(true);
+    } else {
+      setDetail(null);
+      setBannerError(res.error ?? "Could not load item.");
+    }
   }, []);
 
   useEffect(() => {
@@ -139,25 +165,45 @@ export function VaultManagerApp({
   }, [loadSync, pendingChanges]);
 
   useEffect(() => {
+    function onRuntimeMessage(message: unknown) {
+      if (!isExtensionPageEvent(message)) return;
+      void loadSync();
+      if (
+        message.type === "VAULT_DATA_CHANGED" ||
+        message.reason === "remote_applied"
+      ) {
+        void loadList();
+        void loadTabCounts();
+        if (selectedId) void loadDetail(selectedId);
+      }
+    }
+    chrome.runtime.onMessage.addListener(onRuntimeMessage);
+    return () => chrome.runtime.onMessage.removeListener(onRuntimeMessage);
+  }, [loadDetail, loadList, loadSync, loadTabCounts, selectedId]);
+
+  useEffect(() => {
     if (!selectedId) {
+      detailRequestRef.current += 1;
       setDetail(null);
+      setDetailLoading(false);
       return;
     }
-    setDetailLoading(true);
-    void (async () => {
-      const res = await bg<VaultItem>({ type: "GET_VAULT_ITEM", id: selectedId });
-      setDetailLoading(false);
-      if (res.ok && res.data) setDetail(res.data);
-      else {
-        setDetail(null);
-        setBannerError(res.error ?? "Could not load item.");
-      }
-    })();
-  }, [selectedId]);
+    void loadDetail(selectedId);
+  }, [loadDetail, selectedId]);
 
   useEffect(() => {
     setCheckedIds(new Set());
   }, [query, filter, sort, nav]);
+
+  const refreshVaultViews = useCallback(async () => {
+    await Promise.all([
+      loadList(),
+      loadSync(),
+      loadTabCounts(),
+      selectedId ? loadDetail(selectedId) : Promise.resolve(),
+    ]);
+    onRefresh();
+  }, [loadDetail, loadList, loadSync, loadTabCounts, onRefresh, selectedId]);
 
   const checkedCount = checkedIds.size;
   const allVisibleChecked =
@@ -203,17 +249,14 @@ export function VaultManagerApp({
     );
     setBannerError(null);
     try {
-      for (let i = 0; i < ids.length; i++) {
-        setBulkBusyLabel(
-          nav === "trash"
-            ? `Deleting ${i + 1} of ${ids.length}…`
-            : `Moving ${i + 1} of ${ids.length} to trash…`
-        );
-        const res = await bg({ type: "DELETE_VAULT_ITEM", id: ids[i]! });
-        if (!res.ok) {
-          setBannerError(res.error ?? "Delete failed");
-          break;
-        }
+      const res = await bg(
+        nav === "trash"
+          ? { type: "PURGE_VAULT_ITEMS", ids }
+          : { type: "DELETE_VAULT_ITEMS", ids }
+      );
+      if (!res.ok) {
+        setBannerError(res.error ?? "Delete failed");
+        return;
       }
       clearChecked();
       if (selectedId && ids.includes(selectedId)) {
@@ -223,7 +266,6 @@ export function VaultManagerApp({
       await loadList();
       await loadSync();
       await loadTabCounts();
-      onRefresh();
     } finally {
       setBulkBusy(false);
       setBulkBusyLabel(null);
@@ -237,19 +279,15 @@ export function VaultManagerApp({
     setBulkBusyLabel(`Restoring ${ids.length} item${ids.length === 1 ? "" : "s"}…`);
     setBannerError(null);
     try {
-      for (let i = 0; i < ids.length; i++) {
-        setBulkBusyLabel(`Restoring ${i + 1} of ${ids.length}…`);
-        const res = await bg({ type: "RESTORE_VAULT_ITEM", id: ids[i]! });
-        if (!res.ok) {
-          setBannerError(res.error ?? "Restore failed");
-          break;
-        }
+      const res = await bg({ type: "RESTORE_VAULT_ITEMS", ids });
+      if (!res.ok) {
+        setBannerError(res.error ?? "Restore failed");
+        return;
       }
       clearChecked();
       await loadList();
       await loadSync();
       await loadTabCounts();
-      onRefresh();
     } finally {
       setBulkBusy(false);
       setBulkBusyLabel(null);
@@ -270,7 +308,11 @@ export function VaultManagerApp({
     if (!window.confirm(message)) return;
 
     setBannerError(null);
-    const res = await bg({ type: "DELETE_VAULT_ITEM", id });
+    const res = await bg(
+      nav === "trash"
+        ? { type: "PURGE_VAULT_ITEMS", ids: [id] }
+        : { type: "DELETE_VAULT_ITEM", id }
+    );
     if (!res.ok) {
       setBannerError(res.error ?? "Delete failed");
       return;
@@ -288,7 +330,6 @@ export function VaultManagerApp({
     await loadList();
     await loadSync();
     await loadTabCounts();
-    onRefresh();
   }
 
   useEffect(() => {
@@ -345,7 +386,6 @@ export function VaultManagerApp({
   async function handleLogout() {
     setSelectedId(null);
     setDetail(null);
-    await bg({ type: "LOGOUT" });
     onLogout();
   }
 
@@ -368,9 +408,8 @@ export function VaultManagerApp({
       throw new Error(message);
     }
     setConflictOpen(false);
-    await loadList();
-    await loadSync();
-    onRefresh();
+    await refreshVaultViews();
+    await notifyVaultDataChanged("conflict_resolved");
   }
 
   async function generateRecovery() {
@@ -540,15 +579,7 @@ export function VaultManagerApp({
                 onToggleAll={toggleAllVisible}
                 onEdit={(id) => {
                   setSelectedId(id);
-                  void (async () => {
-                    const res = await bg<VaultItem>({ type: "GET_VAULT_ITEM", id });
-                    if (res.ok && res.data) {
-                      setDetail(res.data);
-                      setEditOpen(true);
-                    } else {
-                      setBannerError(res.error ?? "Could not load item.");
-                    }
-                  })();
+                  void loadDetail(id, true);
                 }}
                 onDelete={(id) => void deleteItem(id)}
               />
@@ -614,7 +645,7 @@ export function VaultManagerApp({
             setDetail(null);
             void loadList();
             void loadSync();
-            onRefresh();
+            void loadTabCounts();
           }}
           onRestored={() => {
             setSelectedId(null);
@@ -622,7 +653,7 @@ export function VaultManagerApp({
             if (nav === "trash") setNav("vault");
             void loadList();
             void loadSync();
-            onRefresh();
+            void loadTabCounts();
           }}
           onError={setBannerError}
         />
@@ -642,7 +673,7 @@ export function VaultManagerApp({
             if (id) setSelectedId(id);
             void loadList();
             void loadSync();
-            onRefresh();
+            void loadTabCounts();
           }}
         />
       )}
@@ -655,22 +686,20 @@ export function VaultManagerApp({
           onClose={() => setEditOpen(false)}
           onSaved={() => {
             setEditOpen(false);
-            if (selectedId) {
-              void (async () => {
-                const res = await bg<VaultItem>({ type: "GET_VAULT_ITEM", id: selectedId });
-                if (res.ok && res.data) setDetail(res.data);
-              })();
-            }
+            if (selectedId) void loadDetail(selectedId);
             void loadList();
             void loadSync();
-            onRefresh();
+            void loadTabCounts();
           }}
         />
       )}
 
       {conflictOpen && (
         <ConflictResolveDialog
-          onClose={() => setConflictOpen(false)}
+          onClose={() => {
+            setConflictOpen(false);
+            void loadSync();
+          }}
           onResolve={resolveConflict}
         />
       )}
@@ -680,9 +709,10 @@ export function VaultManagerApp({
           intent={importIntent}
           onClose={() => setImportOpen(false)}
           onDone={() => {
-            void loadList();
-            void loadSync();
-            onRefresh();
+            void (async () => {
+              await refreshVaultViews();
+              await notifyVaultDataChanged("import_completed");
+            })();
           }}
         />
       )}

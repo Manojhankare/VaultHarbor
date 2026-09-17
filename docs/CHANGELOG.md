@@ -2,6 +2,34 @@
 
 All notable VaultHarbor project changes. Update this file with each significant release or deployment change.
 
+## 2026-09-17 — Faster saves and phantom conflict prevention
+
+- Save, update, delete, and restore return after encrypted local persistence instead of waiting for the network
+- Rapid mutations are debounced and serialized into one latest-vault upload; bulk delete/restore now schedule one upload for the batch
+- Pending local ciphertext uploads before polling or login can replace the local vault, with account ownership guarding cross-account sessions
+- Concurrent 409 responses with identical decrypted contents adopt the server revision automatically; real differences still open conflict resolution
+- Sync status updates after background uploads without reloading the full authentication shell
+- Vault tab counts use one list pass instead of four repeated list requests
+- Local CRUD and imports are serialized through one mutation coordinator, with
+  vault ciphertext and its pending marker committed atomically
+- Upload completion uses a pending mutation compare-and-swap, preserving edits
+  made during an in-flight request and reusing durable mutation IDs on retries
+- Sync results are fenced by account/session and fetched remote state is
+  revalidated immediately before application
+- Recursive canonical conflict comparison now detects nested custom-field
+  differences while ignoring object key order
+- Typed sync events refresh only the affected UI state; stale list/detail
+  responses are ignored
+- Trash purge now physically removes tombstoned items, and auto-lock dialogs use
+  independent pause leases
+- Account transitions now use durable vault/pending/conflict ownership, and
+  expired-token retries cannot resend data after the account generation changes
+- Sync polling propagates remote vault deletion explicitly; 409→404 conflicts
+  offer Keep Remote or recreation from base revision 0
+- Failed local persistence restores the in-memory vault, while reset drains
+  uploads and atomically clears vault, pending, and conflict state
+- Import buffers survive MV3 service-worker restarts in browser session storage
+
 ## 2026-09-13 — Encrypted VaultHarbor backup (file)
 
 - Security replaces the “coming soon” card with **Create backup** / **Restore backup**
@@ -75,7 +103,7 @@ All notable VaultHarbor project changes. Update this file with each significant 
 
 ## 2026-08-31 — Configurable auto-lock
 
-- Security settings: idle auto-lock timeout (5 / 15 / 30 / 60 min; default 15)
+- Security settings: idle auto-lock timeout (5 / 15 / 30 / 60 / 120 min; default 120)
 - Session control: disable auto-lock until browser close (Security page or unlock checkbox)
 - Idle-based locking replaces fixed 15-minute timer; autofill and vault use reset the idle clock
 - Full vault and popup detect background auto-lock (15s poll, runtime broadcast, `VAULT_LOCKED` responses)

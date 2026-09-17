@@ -22,6 +22,9 @@ import {
   addSecureNote,
   updateVaultItem,
   restoreVaultItem,
+  purgeVaultItems,
+  captureVaultMemorySnapshot,
+  restoreVaultMemorySnapshot,
   setupMasterPassword,
   loadDecryptedFromStorage,
   recoverWithRecoveryKey,
@@ -48,10 +51,18 @@ import {
   getPendingChangeCount,
   syncAfterImport,
   getConflictDetails,
+  healIdenticalConflict,
+  persistCurrentVaultLocally,
+  scheduleVaultUpload,
+  resumePendingVaultUpload,
+  withUploadsSuspended,
 } from "../sync/sync";
 import { uploadVault } from "../sync/sync";
-import { getAccessToken } from "../auth/tokens";
-import { getEncryptedVault, getLatestConflict } from "../vault/storage";
+import { getAccessToken, getUserId } from "../auth/tokens";
+import {
+  getEncryptedVault,
+  getLocalDataOwnership,
+} from "../vault/storage";
 import { findMatchesForPage, toCredentialSummary, classifyLoginCapture } from "../domain/credentials";
 import { toVaultItemSummary } from "../domain/vault-items";
 import { getActiveTab, queryTabs } from "../shared/browser";
@@ -68,6 +79,10 @@ import {
   clearApiBaseUrlOverride,
   testApiConnection,
 } from "../config/api-base-url";
+import {
+  withVaultMutation,
+  withVaultMutationRollback,
+} from "../vault/mutation-coordinator";
 
 function defaultCredentialName(originOrUrl: string): string {
   try {
@@ -86,14 +101,21 @@ async function getTabUrl(tabId: number): Promise<string | null> {
   return tab?.url ?? null;
 }
 
-async function persistVaultUpload(): Promise<void> {
-  const accessToken = await getAccessToken();
-  if (!accessToken) return;
-  if (await getLatestConflict()) {
-    return;
-  }
-  const stored = await getEncryptedVault();
-  await uploadVault(accessToken, stored?.revision ?? 0);
+async function persistVaultMutation<T>(
+  mutation: () => Promise<T>,
+  schedule = true
+): Promise<T> {
+  const result = await withVaultMutationRollback(
+    captureVaultMemorySnapshot,
+    restoreVaultMemorySnapshot,
+    async () => {
+      const value = await mutation();
+      await persistCurrentVaultLocally();
+      return value;
+    }
+  );
+  if (schedule) scheduleVaultUpload();
+  return result;
 }
 
 async function validateTabOrigin(
@@ -192,12 +214,14 @@ async function dispatchBackgroundMessage(
         return { ok: true };
 
       case "SETUP_MASTER_PASSWORD": {
-        const recoveryKey = await setupMasterPassword(request.masterPassword);
+        const recoveryKey = await persistVaultMutation(
+          () => setupMasterPassword(request.masterPassword),
+          false
+        );
         {
           const accessToken = await getAccessToken();
           if (accessToken) {
-            const stored = await getEncryptedVault();
-            await uploadVault(accessToken, stored?.revision ?? 0);
+            await uploadVault(accessToken);
           }
         }
         return { ok: true, data: { recoveryKey } };
@@ -216,48 +240,59 @@ async function dispatchBackgroundMessage(
         return { ok: true };
 
       case "RECOVER_WITH_RECOVERY_KEY": {
-        const recoveryKey = await recoverWithRecoveryKey(
-          request.recoveryKey,
-          request.newMasterPassword
+        const recoveryKey = await persistVaultMutation(
+          () =>
+            recoverWithRecoveryKey(
+              request.recoveryKey,
+              request.newMasterPassword
+            ),
+          false
         );
         const accessToken = await getAccessToken();
         if (accessToken) {
-          const stored = await getEncryptedVault();
-          await uploadVault(accessToken, stored?.revision ?? 0);
+          await uploadVault(accessToken);
         }
         return { ok: true, data: { recoveryKey } };
       }
 
       case "CHANGE_MASTER_PASSWORD": {
-        const recoveryKey = await changeMasterPassword(
-          request.currentMasterPassword,
-          request.newMasterPassword
+        const recoveryKey = await persistVaultMutation(
+          () =>
+            changeMasterPassword(
+              request.currentMasterPassword,
+              request.newMasterPassword
+            ),
+          false
         );
         const accessToken = await getAccessToken();
         if (accessToken) {
-          const stored = await getEncryptedVault();
-          await uploadVault(accessToken, stored?.revision ?? 0);
+          await uploadVault(accessToken);
         }
         return { ok: true, data: { recoveryKey } };
       }
 
       case "GENERATE_RECOVERY_KEY": {
-        const recoveryKey = await generateRecoveryKeyForExistingVault();
+        const recoveryKey = await persistVaultMutation(
+          generateRecoveryKeyForExistingVault,
+          false
+        );
         const accessToken = await getAccessToken();
         if (accessToken) {
-          const stored = await getEncryptedVault();
-          await uploadVault(accessToken, stored?.revision ?? 0);
+          await uploadVault(accessToken);
         }
         return { ok: true, data: { recoveryKey } };
       }
 
       case "RESET_VAULT":
-        await resetVault(request.accountPassword);
+        await withUploadsSuspended(() =>
+          withVaultMutation(() => resetVault(request.accountPassword))
+        );
         return { ok: true };
 
       case "UNLOCK_VAULT": {
         await unlockVault(request.masterPassword);
         await loadDecryptedFromStorage();
+        await resumePendingVaultUpload();
         const { setKeepUnlocked } = await import("../vault/keep-unlocked");
         await setKeepUnlocked(Boolean(request.keepUnlocked));
         return { ok: true };
@@ -289,20 +324,17 @@ async function dispatchBackgroundMessage(
       }
 
       case "ADD_CREDENTIAL": {
-        const item = await addCredential(request.item);
-        await persistVaultUpload();
+        const item = await persistVaultMutation(() => addCredential(request.item));
         return { ok: true, data: item };
       }
 
       case "UPDATE_CREDENTIAL": {
-        const item = await updateCredential(request.item);
-        await persistVaultUpload();
+        const item = await persistVaultMutation(() => updateCredential(request.item));
         return { ok: true, data: item };
       }
 
       case "DELETE_CREDENTIAL": {
-        await deleteCredential(request.id);
-        await persistVaultUpload();
+        await persistVaultMutation(() => deleteCredential(request.id));
         return { ok: true };
       }
 
@@ -321,35 +353,63 @@ async function dispatchBackgroundMessage(
       }
 
       case "ADD_SECURE_NOTE": {
-        const item = await addSecureNote(request.item);
-        await persistVaultUpload();
+        const item = await persistVaultMutation(() => addSecureNote(request.item));
         return { ok: true, data: item };
       }
 
       case "UPDATE_VAULT_ITEM": {
-        const item = await updateVaultItem(request.item);
-        await persistVaultUpload();
+        const item = await persistVaultMutation(() => updateVaultItem(request.item));
         return { ok: true, data: item };
       }
 
       case "DELETE_VAULT_ITEM": {
-        await deleteCredential(request.id);
-        await persistVaultUpload();
+        await persistVaultMutation(() => deleteCredential(request.id));
+        return { ok: true };
+      }
+
+      case "DELETE_VAULT_ITEMS": {
+        await persistVaultMutation(async () => {
+          for (const id of request.ids) await deleteCredential(id);
+        });
+        return { ok: true };
+      }
+
+      case "PURGE_VAULT_ITEMS": {
+        await persistVaultMutation(() => purgeVaultItems(request.ids));
         return { ok: true };
       }
 
       case "RESTORE_VAULT_ITEM": {
-        const item = await restoreVaultItem(request.id);
-        await persistVaultUpload();
+        const item = await persistVaultMutation(() => restoreVaultItem(request.id));
         return { ok: true, data: item };
       }
 
+      case "RESTORE_VAULT_ITEMS": {
+        await persistVaultMutation(async () => {
+          for (const id of request.ids) await restoreVaultItem(id);
+        });
+        return { ok: true };
+      }
+
       case "GET_SYNC_STATUS": {
-        const pending = await getPendingChangeCount();
-        const conflict = await getLatestConflict();
+        try {
+          await healIdenticalConflict();
+        } catch {
+          // Locked vaults keep the snapshot until unlock.
+        }
+        const ownerUserId = (await getUserId()) ?? undefined;
+        const ownership = await getLocalDataOwnership();
+        const pending =
+          ownership.hasPending &&
+          ownership.pendingOwnerUserId === ownerUserId
+            ? await getPendingChangeCount()
+            : 0;
+        const conflict =
+          ownership.hasConflict &&
+          ownership.conflictOwnerUserId === ownerUserId;
         return {
           ok: true,
-          data: { pendingChanges: pending, hasConflict: Boolean(conflict) },
+          data: { pendingChanges: pending, hasConflict: conflict },
         };
       }
 
@@ -436,8 +496,7 @@ async function dispatchBackgroundMessage(
           ...request.credential,
           uri: request.credential.uri || url || "",
         };
-        const added = await addCredential(item);
-        await persistVaultUpload();
+        const added = await persistVaultMutation(() => addCredential(item));
         return { ok: true, data: added };
       }
 
@@ -566,39 +625,35 @@ async function dispatchBackgroundMessage(
           throw new ExtensionError("CREDENTIAL_NOT_FOUND", "Nothing to save.");
         }
 
-        if (pending.mode === "update" && pending.existingCredentialId) {
-          const existing = await getCredential(pending.existingCredentialId);
-          if (!existing) {
-            throw new ExtensionError(
-              "CREDENTIAL_NOT_FOUND",
-              "Saved login no longer exists."
-            );
+        await persistVaultMutation(async () => {
+          if (pending.mode === "update" && pending.existingCredentialId) {
+            const existing = await getCredential(pending.existingCredentialId);
+            if (!existing) {
+              throw new ExtensionError(
+                "CREDENTIAL_NOT_FOUND",
+                "Saved login no longer exists."
+              );
+            }
+            await updateCredential({
+              ...existing,
+              name: request.item.name.trim() || existing.name,
+              uri: request.item.uri.trim() || existing.uri,
+              username: request.item.username,
+              password: request.item.password,
+              notes: request.item.notes ?? existing.notes ?? "",
+            });
+          } else {
+            const item: NewLoginItem = {
+              name: request.item.name.trim() || defaultCredentialName(request.item.uri),
+              uri: request.item.uri.trim() || pending.origin,
+              username: request.item.username,
+              password: request.item.password,
+              notes: request.item.notes ?? "",
+            };
+            await addCredential(item);
           }
-          await updateCredential({
-            ...existing,
-            name: request.item.name.trim() || existing.name,
-            uri: request.item.uri.trim() || existing.uri,
-            username: request.item.username,
-            password: request.item.password,
-            notes: request.item.notes ?? existing.notes ?? "",
-          });
-        } else {
-          const item: NewLoginItem = {
-            name: request.item.name.trim() || defaultCredentialName(request.item.uri),
-            uri: request.item.uri.trim() || pending.origin,
-            username: request.item.username,
-            password: request.item.password,
-            notes: request.item.notes ?? "",
-          };
-          await addCredential(item);
-        }
-
+        });
         await clearPendingSave();
-        const accessToken = await getAccessToken();
-        if (accessToken) {
-          const stored = await getEncryptedVault();
-          await uploadVault(accessToken, stored?.revision ?? 0);
-        }
         return { ok: true };
       }
 
@@ -630,7 +685,7 @@ async function dispatchBackgroundMessage(
       }
 
       case "IMPORT_SESSION_APPEND": {
-        const data = appendImportSession(
+        const data = await appendImportSession(
           request.sessionId,
           request.logins,
           request.secureNotes
@@ -639,13 +694,16 @@ async function dispatchBackgroundMessage(
       }
 
       case "IMPORT_SESSION_COMMIT": {
-        const data = await commitImportSession(request.sessionId);
+        const data = await persistVaultMutation(
+          () => commitImportSession(request.sessionId),
+          false
+        );
         const sync = await syncAfterImport();
         return { ok: true, data: { ...data, sync } };
       }
 
       case "IMPORT_SESSION_CANCEL": {
-        cancelImportSession(request.sessionId);
+        await cancelImportSession(request.sessionId);
         return { ok: true };
       }
 
@@ -713,13 +771,13 @@ async function dispatchBackgroundMessage(
 
       case "PAUSE_AUTO_LOCK": {
         const { pauseAutoLock } = await import("../vault/auto-lock");
-        await pauseAutoLock();
+        await pauseAutoLock(request.leaseId);
         return { ok: true };
       }
 
       case "RESUME_AUTO_LOCK": {
         const { resumeAutoLock } = await import("../vault/auto-lock");
-        await resumeAutoLock();
+        await resumeAutoLock(request.leaseId);
         return { ok: true };
       }
 

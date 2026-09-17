@@ -1,9 +1,18 @@
 import { ExtensionError } from "../shared/errors";
-import { getEncryptedVault, getLatestConflict } from "../vault/storage";
+import {
+  getEncryptedVault,
+  getLatestConflict,
+  getLatestPendingChange,
+} from "../vault/storage";
 import { commitImportBatch } from "../vault/vault";
 import type { NewLoginItem, NewSecureNoteItem } from "../vault/vault-types";
 import { IMPORT_SESSION_TTL_MS } from "../import/constants";
 import { MAX_SESSION_ITEMS } from "../import/types";
+import {
+  storageSessionGet,
+  storageSessionRemove,
+  storageSessionSet,
+} from "../shared/browser";
 
 export type ImportSession = {
   sessionId: string;
@@ -14,6 +23,7 @@ export type ImportSession = {
   createdAt: number;
   expiresAt: number;
   lastActivityAt: number;
+  baseMutationId: string | null;
 };
 
 export type ImportSessionStartResult = {
@@ -24,21 +34,53 @@ export type ImportSessionStartResult = {
 };
 
 let activeSession: ImportSession | null = null;
+const IMPORT_SESSION_KEY = "active_import_session";
+
+async function persistSession(): Promise<void> {
+  if (activeSession) {
+    try {
+      await storageSessionSet({ [IMPORT_SESSION_KEY]: activeSession });
+    } catch {
+      // Keep large imports working in memory when session-storage quota is
+      // exceeded. A worker restart then follows the explicit restart flow.
+      await storageSessionRemove([IMPORT_SESSION_KEY]);
+    }
+  } else {
+    await storageSessionRemove([IMPORT_SESSION_KEY]);
+  }
+}
+
+async function hydrateSession(): Promise<void> {
+  if (activeSession) return;
+  const stored = await storageSessionGet<Record<string, unknown>>([
+    IMPORT_SESSION_KEY,
+  ]);
+  const session = stored[IMPORT_SESSION_KEY];
+  if (session && typeof session === "object") {
+    activeSession = session as ImportSession;
+  }
+}
 
 function touchSession(session: ImportSession): void {
   session.lastActivityAt = Date.now();
   session.expiresAt = session.lastActivityAt + IMPORT_SESSION_TTL_MS;
 }
 
-function assertSession(sessionId: string): ImportSession {
+async function assertSession(sessionId: string): Promise<ImportSession> {
+  await hydrateSession();
   if (!activeSession || activeSession.sessionId !== sessionId) {
-    throw new ExtensionError("IMPORT_SESSION_NOT_FOUND", "Import session not found.");
+    throw new ExtensionError(
+      "IMPORT_SESSION_NOT_FOUND",
+      "Import was interrupted. Restart the import and review it again."
+    );
   }
   if (Date.now() > activeSession.expiresAt) {
     activeSession = null;
+    await persistSession();
     throw new ExtensionError("IMPORT_SESSION_EXPIRED", "Import session expired.");
   }
   touchSession(activeSession);
+  await persistSession();
   return activeSession;
 }
 
@@ -50,9 +92,11 @@ export async function startImportSession(): Promise<ImportSessionStartResult> {
 
   if (activeSession) {
     activeSession = null;
+    await persistSession();
   }
 
   const stored = await getEncryptedVault();
+  const pending = await getLatestPendingChange();
   const now = Date.now();
   const sessionId = crypto.randomUUID();
 
@@ -65,7 +109,9 @@ export async function startImportSession(): Promise<ImportSessionStartResult> {
     createdAt: now,
     expiresAt: now + IMPORT_SESSION_TTL_MS,
     lastActivityAt: now,
+    baseMutationId: pending?.clientMutationId ?? null,
   };
+  await persistSession();
 
   return {
     sessionId,
@@ -75,12 +121,12 @@ export async function startImportSession(): Promise<ImportSessionStartResult> {
   };
 }
 
-export function appendImportSession(
+export async function appendImportSession(
   sessionId: string,
   logins: NewLoginItem[],
   secureNotes: NewSecureNoteItem[]
-): { totalBuffered: number } {
-  const session = assertSession(sessionId);
+): Promise<{ totalBuffered: number }> {
+  const session = await assertSession(sessionId);
   const nextTotal =
     session.logins.length +
     session.secureNotes.length +
@@ -94,6 +140,7 @@ export function appendImportSession(
   }
   session.logins.push(...logins);
   session.secureNotes.push(...secureNotes);
+  await persistSession();
   return { totalBuffered: nextTotal };
 }
 
@@ -103,11 +150,16 @@ export async function commitImportSession(sessionId: string) {
     throw new ExtensionError("VAULT_CONFLICT", "Resolve sync conflict before importing.");
   }
 
-  const session = assertSession(sessionId);
+  const session = await assertSession(sessionId);
   const stored = await getEncryptedVault();
   const currentRevision = stored?.revision ?? 0;
-  if (currentRevision !== session.baseRevision) {
+  const pending = await getLatestPendingChange();
+  if (
+    currentRevision !== session.baseRevision ||
+    (pending?.clientMutationId ?? null) !== session.baseMutationId
+  ) {
     activeSession = null;
+    await persistSession();
     throw new ExtensionError(
       "IMPORT_REVISION_MISMATCH",
       "Vault changed since import started. Review and try again."
@@ -116,15 +168,23 @@ export async function commitImportSession(sessionId: string) {
 
   const result = await commitImportBatch(session.logins, session.secureNotes);
   activeSession = null;
+  await persistSession();
   return result;
 }
 
-export function cancelImportSession(sessionId: string): void {
+export async function cancelImportSession(sessionId: string): Promise<void> {
+  await hydrateSession();
   if (activeSession?.sessionId === sessionId) {
     activeSession = null;
+    await persistSession();
   }
 }
 
-export function clearImportSessionForTests(): void {
+export async function clearImportSessionForTests(): Promise<void> {
+  activeSession = null;
+  await persistSession();
+}
+
+export function clearImportSessionMemoryForTests(): void {
   activeSession = null;
 }

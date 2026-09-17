@@ -5,6 +5,7 @@ import {
   addSecureNoteItem,
   deleteLoginItem,
   restoreVaultItem,
+  purgeVaultItems,
   searchVault,
   listVaultItems,
   parseVault,
@@ -66,6 +67,19 @@ describe("vault codec", () => {
     vault = restoreVaultItem(vault, id);
     expect(listVaultItems(vault, { filter: "secure_note" })).toHaveLength(1);
     expect(getVaultItemById(vault, id)?.deleted_at).toBeFalsy();
+  });
+
+  it("physically purges only tombstoned items", () => {
+    let vault = addLoginItem(createEmptyVault(), {
+      name: "Site",
+      uri: "https://example.com",
+      username: "u",
+      password: "p",
+    });
+    const id = vault.items[0]!.id;
+    expect(purgeVaultItems(vault, [id]).items).toHaveLength(1);
+    vault = deleteLoginItem(vault, id);
+    expect(purgeVaultItems(vault, [id]).items).toHaveLength(0);
   });
 
   it("does not search plaintext login passwords", () => {

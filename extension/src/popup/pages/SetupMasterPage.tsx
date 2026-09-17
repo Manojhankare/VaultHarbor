@@ -93,9 +93,7 @@ export function SetupMasterPage({ onSuccess, onLogout }: Props) {
         <button
           type="button"
           className="link"
-          onClick={() => {
-            void bg({ type: "LOGOUT" }).then(() => onLogout());
-          }}
+          onClick={onLogout}
         >
           Log out
         </button>

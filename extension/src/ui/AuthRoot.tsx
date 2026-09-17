@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { bg } from "../popup/api";
 import { onVaultLocked } from "../shared/vault-lock-notify";
 import { BrandHeader } from "../popup/components/BrandHeader";
@@ -22,6 +22,10 @@ import {
   VAULT_HASH,
   type VaultUnlockView,
 } from "../shared/vault-app-hashes";
+import {
+  isExtensionPageEvent,
+  type SyncStatus,
+} from "../shared/messages";
 
 const PENDING_RECOVERY_KEY = "pending_recovery_key";
 
@@ -79,6 +83,7 @@ export function AuthRoot({ variant, renderUnlocked }: Props) {
     readInitialUnlockView(variant)
   );
   const [vaultShellActive, setVaultShellActive] = useState(false);
+  const stateRequestRef = useRef(0);
 
   useEffect(() => {
     document.body.classList.toggle("vault-popup-active", variant === "popup" && vaultShellActive);
@@ -106,9 +111,11 @@ export function AuthRoot({ variant, renderUnlocked }: Props) {
   }, [variant, needsSetup]);
 
   const refresh = useCallback(async () => {
+    const requestId = ++stateRequestRef.current;
     setLoading(true);
     setError(null);
     const res = await bg<AuthState>({ type: "GET_AUTH_STATE" });
+    if (requestId !== stateRequestRef.current) return;
     if (res.ok && res.data) {
       setState(res.data);
       setNeedsSetup(res.data.authenticated && !res.data.hasVault);
@@ -141,11 +148,31 @@ export function AuthRoot({ variant, renderUnlocked }: Props) {
   }, [refresh]);
 
   useEffect(() => {
-    function onRuntimeMessage(message: { type?: string }) {
+    function onRuntimeMessage(message: unknown) {
+      if (isExtensionPageEvent(message)) {
+        const requestId = ++stateRequestRef.current;
+        void bg<SyncStatus>({ type: "GET_SYNC_STATUS" }).then((res) => {
+          if (
+            requestId !== stateRequestRef.current ||
+            !res.ok ||
+            !res.data
+          ) return;
+          setState((current) =>
+            current
+              ? { ...current, pendingChanges: res.data!.pendingChanges }
+              : current
+          );
+        });
+        return;
+      }
+      if (!message || typeof message !== "object" || !("type" in message)) {
+        return;
+      }
+      const type = (message as { type?: unknown }).type;
       if (
-        message.type === "VAULT_AUTO_LOCKED" ||
-        message.type === "VAULT_LOCKED" ||
-        message.type === "VAULT_UNLOCKED"
+        type === "VAULT_AUTO_LOCKED" ||
+        type === "VAULT_LOCKED" ||
+        type === "VAULT_UNLOCKED"
       ) {
         void refresh();
       }

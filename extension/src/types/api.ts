@@ -106,6 +106,7 @@ export type SyncChange = {
 };
 
 export type SyncResponse = {
+  has_vault: boolean;
   current_revision: number;
   vault_version: number | null;
   changes: SyncChange[];

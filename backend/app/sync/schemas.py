@@ -15,6 +15,7 @@ class SyncChange(BaseModel):
 
 
 class SyncResponse(BaseModel):
+    has_vault: bool
     current_revision: int
     vault_version: int | None
     changes: list[SyncChange]

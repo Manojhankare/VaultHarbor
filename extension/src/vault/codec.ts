@@ -125,6 +125,19 @@ export function deleteLoginItem(
 
 export const deleteVaultItem = deleteLoginItem;
 
+export function purgeVaultItems(
+  vault: VaultDocument,
+  ids: readonly string[]
+): VaultDocument {
+  const remove = new Set(ids);
+  return {
+    ...vault,
+    items: vault.items.filter(
+      (item) => !remove.has(item.id) || !item.deleted_at
+    ),
+  };
+}
+
 export function restoreVaultItem(
   vault: VaultDocument,
   id: string

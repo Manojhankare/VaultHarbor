@@ -11,6 +11,7 @@ import {
   addSecureNoteItem,
   updateSecureNoteItem,
   deleteLoginItem,
+  purgeVaultItems as purgeVaultItemsInDoc,
   restoreVaultItem as restoreVaultItemInDoc,
   listVaultItems as listVaultItemsInDoc,
   getVaultItemById,
@@ -60,6 +61,30 @@ import type {
 let decryptedVaultCache: VaultDocument | null = null;
 let wrappedKeyCache: string | null = null;
 let recoveryWrapCache: RecoveryWrap | null = null;
+
+export type VaultMemorySnapshot = {
+  decryptedVault: VaultDocument | null;
+  wrappedKey: string | null;
+  recoveryWrap: RecoveryWrap | null;
+};
+
+export function captureVaultMemorySnapshot(): VaultMemorySnapshot {
+  return {
+    decryptedVault: decryptedVaultCache
+      ? parseVault(serializeVault(decryptedVaultCache))
+      : null,
+    wrappedKey: wrappedKeyCache,
+    recoveryWrap: recoveryWrapCache,
+  };
+}
+
+export function restoreVaultMemorySnapshot(
+  snapshot: VaultMemorySnapshot
+): void {
+  decryptedVaultCache = snapshot.decryptedVault;
+  wrappedKeyCache = snapshot.wrappedKey;
+  recoveryWrapCache = snapshot.recoveryWrap;
+}
 
 function mergeRecoveryFromStored(stored: EncryptedVaultMeta | null): void {
   if (!stored?.recovery_wrapped_vault_key || !stored.recovery_salt) {
@@ -348,6 +373,11 @@ export async function updateVaultItem(item: VaultItem): Promise<VaultItem> {
 
 export async function deleteVaultItem(id: string): Promise<void> {
   await deleteCredential(id);
+}
+
+export async function purgeVaultItems(ids: readonly string[]): Promise<void> {
+  const vault = await requireUnlockedVault();
+  decryptedVaultCache = purgeVaultItemsInDoc(vault, ids);
 }
 
 export async function restoreVaultItem(id: string): Promise<VaultItem | null> {

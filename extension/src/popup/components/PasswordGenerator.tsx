@@ -18,7 +18,13 @@ export function PasswordGenerator({ onBack, onUse }: Props) {
   }
 
   useEffect(() => {
-    void regenerate();
+    void (async () => {
+      const res = await bg<string>({
+        type: "GENERATE_PASSWORD",
+        options: DEFAULT_GEN_OPTIONS,
+      });
+      if (res.ok && res.data) setPassword(res.data);
+    })();
   }, []);
 
   function toggle(key: keyof PasswordGenOptions) {

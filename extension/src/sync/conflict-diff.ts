@@ -39,8 +39,21 @@ function itemTypeLabel(type: string): string {
   return type;
 }
 
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(source)
+        .sort()
+        .map((key) => [key, canonicalize(source[key])])
+    );
+  }
+  return value;
+}
+
 function stableItemJson(item: VaultItem): string {
-  return JSON.stringify(item, Object.keys(item).sort());
+  return JSON.stringify(canonicalize(item));
 }
 
 function itemsContentEqual(a: VaultItem, b: VaultItem): boolean {

@@ -15,6 +15,13 @@ import {
 import { storageLocalGet } from "../src/shared/browser";
 import { resetChromeStorage } from "./setup";
 
+const storageMocks = vi.hoisted(() => ({
+  getLocalDataOwnership: vi.fn(async () => ({
+    hasPending: false,
+    hasConflict: false,
+  })),
+}));
+
 vi.mock("../src/auth/auth", () => ({
   isAuthenticated: vi.fn(async () => false),
   logoutAccount: vi.fn(async () => {}),
@@ -26,6 +33,7 @@ vi.mock("../src/vault/vault", () => ({
 
 vi.mock("../src/vault/storage", () => ({
   wipeLocalVaultState: vi.fn(async () => {}),
+  getLocalDataOwnership: storageMocks.getLocalDataOwnership,
 }));
 
 describe("normalizeApiBaseUrl", () => {
@@ -81,6 +89,10 @@ describe("isUnencryptedHttpUrl", () => {
 
 describe("getApiBaseUrl", () => {
   beforeEach(() => {
+    storageMocks.getLocalDataOwnership.mockResolvedValue({
+      hasPending: false,
+      hasConflict: false,
+    });
     resetChromeStorage();
     resetApiBaseUrlCache();
   });
@@ -104,6 +116,10 @@ describe("switchApiBaseUrl", () => {
   beforeEach(() => {
     resetChromeStorage();
     resetApiBaseUrlCache();
+    storageMocks.getLocalDataOwnership.mockResolvedValue({
+      hasPending: false,
+      hasConflict: false,
+    });
   });
 
   it("no-ops when URL is unchanged", async () => {
@@ -139,6 +155,26 @@ describe("switchApiBaseUrl", () => {
     expect(a.url).toBe("https://first.example.com");
     expect(b.url).toBe("https://second.example.com");
     await expect(getApiBaseUrl()).resolves.toBe("https://second.example.com");
+  });
+
+  it("refuses to switch while vault changes are pending", async () => {
+    storageMocks.getLocalDataOwnership.mockResolvedValue({
+      hasPending: true,
+      hasConflict: false,
+    });
+    await expect(
+      switchApiBaseUrl("https://other.example.com")
+    ).rejects.toMatchObject({ code: "PENDING_ACCOUNT_MISMATCH" });
+  });
+
+  it("refuses to switch while an account conflict is unresolved", async () => {
+    storageMocks.getLocalDataOwnership.mockResolvedValue({
+      hasPending: false,
+      hasConflict: true,
+    });
+    await expect(
+      switchApiBaseUrl("https://other.example.com")
+    ).rejects.toMatchObject({ code: "PENDING_ACCOUNT_MISMATCH" });
   });
 });
 
