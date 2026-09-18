@@ -27,6 +27,7 @@ def register_device():
 @require_auth
 def list_devices():
     devices = service.list_devices(g.current_user.id)
+    print(devices)
     return success_response({"devices": [d.model_dump() for d in devices]})
 
 
