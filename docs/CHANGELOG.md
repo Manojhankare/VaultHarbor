@@ -4,8 +4,8 @@ All notable VaultHarbor project changes. Update this file with each significant 
 
 ## 2026-12-12 — Branded password-reset email
 
-- Password-reset mail is a light card that switches to the dark palette in dark mailboxes, with the lighthouse, a moving cyan-to-purple bar, a soft glow, and the code as separate chips
-- Clients that drop animation still show the full message. Plain-text body and subject are unchanged
+- Password-reset mail is a light card with a cyan-to-purple header, a three-color bar, the code as one copyable string, and links to vaultharbor.manojhankare.in and manojhankare.in
+- Plain-text body and subject are unchanged, so clients that block HTML still show the code
 
 ## 2026-09-17 — Port-aware autofill for IPs and lab apps
 
