@@ -5,5 +5,11 @@
       "maxDuration": 60,
       "excludeFiles": "{tests/**,migrations/**,docs/**,*.md}"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/health/db",
+      "schedule": "*/1 * * * *"
+    }
+  ]
 }
