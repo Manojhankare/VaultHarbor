@@ -2,6 +2,12 @@
 
 All notable VaultHarbor project changes. Update this file with each significant release or deployment change.
 
+## 2026-12-12 — Web vault prototype
+
+- New `web/` Vite app: sign in, unlock or create a vault in the browser, and view or edit logins without the extension
+- Uses the existing API and the same client-side encryption. Backend and extension code are unchanged
+- Deploy is a separate static site. The API must list that site's origin on `CORS_ALLOWED_ORIGINS` before the browser can call it
+
 ## 2026-12-12 — Branded password-reset email
 
 - Password-reset mail is a light card with a cyan-to-purple header, a three-color bar, the code as one copyable string, and links to vaultharbor.manojhankare.in and manojhankare.in

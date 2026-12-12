@@ -12,7 +12,7 @@ VaultHarbor/
 ├── docs/                  ← you are here (project-wide docs)
 ├── backend/               ← Flask API (deployed)
 ├── extension/             ← browser extension (Chromium V1)
-└── web/                   ← web vault UI (planned, optional)
+└── web/                   ← web vault prototype (no autofill)
 ```
 
 ## Documentation index
@@ -29,7 +29,7 @@ VaultHarbor/
 | [Extension](extension/README.md) | Browser extension (Chromium V1) |
 | [Extension release](extension/RELEASE.md) | Versioning, GitHub + Chrome Web Store auto-update |
 | [Extension branding](../branding/README.md) | Master icon/logo sources and regen workflow |
-| [Web (planned)](web/README.md) | Future web vault placeholder |
+| [Web vault](web/README.md) | Browser vault prototype (login, unlock, edit) |
 | [Changelog](CHANGELOG.md) | Notable project changes |
 | [License (MIT)](../LICENSE) | Open source terms |
 | [Contributing](../CONTRIBUTING.md) | Issues, PRs, self-hosting, attribution |

@@ -2,7 +2,7 @@
 
 ## What VaultHarbor is
 
-A zero-knowledge password manager. The **server never sees plaintext passwords** or vault contents. Clients (browser extension, future web app) encrypt locally; the backend stores opaque blobs and sync metadata.
+A zero-knowledge password manager. The **server never sees plaintext passwords** or vault contents. Clients (browser extension and the web vault) encrypt locally; the backend stores opaque blobs and sync metadata.
 
 ## System diagram
 
@@ -64,4 +64,4 @@ The backend **must not**:
 |-------|-----------|--------|
 | 1 | Backend API | Done |
 | 2 | Chromium extension (MV3) | Done (Chrome/Edge/Brave; Firefox unverified) |
-| 3 | Web vault (optional) | TBD |
+| 3 | Web vault | Prototype in `web/` (login, unlock, edit; no autofill) |

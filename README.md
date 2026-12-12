@@ -15,7 +15,7 @@ Zero-knowledge password manager — encrypted vault on the client, opaque sync o
 |-----------|------|--------|
 | Backend API | [`backend/`](backend/) | Live on Vercel |
 | Browser extension | [`extension/`](extension/) | Chromium V1 (Chrome, Edge, Brave) |
-| Web vault | `web/` | TBD |
+| Web vault | [`web/`](web/) | Prototype (login and vault edit; no autofill) |
 
 ## Documentation
 
@@ -39,6 +39,16 @@ npm run build:chrome
 ```
 
 Load `extension/dist/chrome/` unpacked in Chrome, Edge, or Brave.
+
+## Web vault
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+Open http://localhost:3000 with the API running on port 5000. See [docs/web/README.md](docs/web/README.md).
 
 ## Production API
 
