@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorText } from "./api/client";
 import { fetchMe, logoutThisTab } from "./api/auth";
 import { fetchVault } from "./api/vault";
@@ -18,10 +18,16 @@ type Phase =
   | { kind: "unlock"; email: string; kdf: KdfDescriptor; remote: RemoteVault; notice?: string }
   | { kind: "setup"; email: string; kdf: KdfDescriptor }
   | { kind: "recovery"; email: string; recoveryKey: string; open: OpenVault }
-  | { kind: "vault"; email: string; open: OpenVault };
+  | { kind: "locking"; email: string; notice?: string }
+  | { kind: "vault"; email: string; open: OpenVault; session: number };
 
 export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: "boot" });
+  const sessionRef = useRef(0);
+
+  function showVault(email: string, open: OpenVault) {
+    setPhase({ kind: "vault", email, open, session: sessionRef.current });
+  }
 
   async function enterAccount() {
     const user = await fetchMe();
@@ -59,7 +65,14 @@ export function App() {
   }
 
   async function lock(notice?: string) {
-    if (phase.kind !== "vault" && phase.kind !== "recovery") return;
+    sessionRef.current += 1;
+    let locking = false;
+    setPhase((current) => {
+      if (current.kind !== "vault" && current.kind !== "recovery") return current;
+      locking = true;
+      return { kind: "locking", email: current.email, notice };
+    });
+    if (!locking) return;
     try {
       const user = await fetchMe();
       const remote = await fetchVault();
@@ -75,6 +88,14 @@ export function App() {
       }
       setPhase({ kind: "offline", message: errorText(err, "Could not lock the vault.") });
     }
+  }
+
+  if (phase.kind === "locking") {
+    return (
+      <div className="app">
+        <p className="muted">Locking…</p>
+      </div>
+    );
   }
 
   if (phase.kind === "boot") {
@@ -136,7 +157,7 @@ export function App() {
         email={phase.email}
         recoveryKey={phase.recoveryKey}
         onLogout={logout}
-        onContinue={() => setPhase({ kind: "vault", email: phase.email, open: phase.open })}
+        onContinue={() => showVault(phase.email, phase.open)}
       />
     );
   }
@@ -149,17 +170,27 @@ export function App() {
         remote={phase.remote}
         notice={phase.notice}
         onLogout={logout}
-        onUnlocked={(open) => setPhase({ kind: "vault", email: phase.email, open })}
+        onUnlocked={(open) => showVault(phase.email, open)}
       />
     );
   }
 
+  const vaultSession = phase.session;
   return (
     <VaultScreen
       email={phase.email}
       open={phase.open}
-      onOpen={(open) => setPhase({ kind: "vault", email: phase.email, open })}
-      onLock={lock}
+      onOpen={(open) =>
+        setPhase((current) =>
+          current.kind === "vault" && current.session === vaultSession
+            ? { kind: "vault", email: current.email, open, session: current.session }
+            : current
+        )
+      }
+      onLock={async (notice) => {
+        if (sessionRef.current !== vaultSession) return;
+        await lock(notice);
+      }}
       onLogout={logout}
     />
   );

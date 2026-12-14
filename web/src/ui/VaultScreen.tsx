@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, errorText } from "../api/client";
 import { fetchVault } from "../api/vault";
+import { scheduleClipboardOverwrite } from "../clipboard";
 import {
   activeLogins,
   addLogin,
@@ -52,6 +53,52 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const saving = useRef(false);
+  const onLockRef = useRef(onLock);
+  onLockRef.current = onLock;
+
+  useEffect(() => {
+    const idleMs = 5 * 60 * 1000;
+    const hiddenMs = 60 * 1000;
+    let hiddenTimer: number | undefined;
+
+    function lockNow() {
+      void onLockRef.current("Locked after inactivity. Unsaved edits were discarded.");
+    }
+
+    let idleTimer = window.setTimeout(lockNow, idleMs);
+
+    function onActivity() {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(lockNow, idleMs);
+    }
+
+    function onVisibility() {
+      window.clearTimeout(hiddenTimer);
+      hiddenTimer = undefined;
+      if (!document.hidden) return;
+      hiddenTimer = window.setTimeout(lockNow, hiddenMs);
+    }
+
+    window.addEventListener("keydown", onActivity);
+    window.addEventListener("pointerdown", onActivity);
+    window.addEventListener("input", onActivity);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.clearTimeout(idleTimer);
+      window.clearTimeout(hiddenTimer);
+      window.removeEventListener("keydown", onActivity);
+      window.removeEventListener("pointerdown", onActivity);
+      window.removeEventListener("input", onActivity);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showPassword) return;
+    const timer = window.setTimeout(() => setShowPassword(false), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [showPassword]);
 
   const logins = useMemo(
     () => activeLogins(open.document.items, query),
@@ -64,6 +111,7 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(label);
+      if (label === "password") scheduleClipboardOverwrite();
     } catch {
       setCopied("copy-failed");
     }
@@ -188,7 +236,7 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
       </header>
 
       {open.conflict ? (
-        <div className="error" role="alert" style={{ marginBottom: 16 }}>
+        <div className="error banner" role="alert">
           <p>This vault changed somewhere else. Reload before saving. Reload discards the edit on this page.</p>
           <button type="button" className="ghost" onClick={() => void reload()} disabled={busy}>
             Reload vault
@@ -206,7 +254,7 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
               placeholder="Name, username, or URL"
             />
           </label>
-          <div className="row" style={{ marginTop: 12 }}>
+          <div className="row row-space">
             <button
               type="button"
               className="primary"

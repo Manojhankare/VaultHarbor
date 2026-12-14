@@ -49,6 +49,7 @@ When editing those files, also update the matching section in `docs/backend/` if
 | Service | URL |
 |---------|-----|
 | API (production) | `https://vaultharbor.manojhankare.in` |
+| Web vault | `https://app.vaultharbor.manojhankare.in` |
 | Health | `/health` |
 | API docs | `/api/docs` |
 | Database | Supabase PostgreSQL (`vaultsync` in production; `vaultharbor` for local docker) |

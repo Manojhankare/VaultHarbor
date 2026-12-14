@@ -14,7 +14,7 @@ type Props = {
 
 export function UnlockScreen({ email, kdf, remote, notice, onUnlocked, onLogout }: Props) {
   const [masterPassword, setMasterPassword] = useState("");
-  const [error, setError] = useState<string | null>(notice ?? null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const unsupported = kdf.algorithm !== "pbkdf2-sha256" || !remote.wrapped_vault_key;
 
@@ -67,6 +67,7 @@ export function UnlockScreen({ email, kdf, remote, notice, onUnlocked, onLogout 
               required
             />
           </label>
+          {notice && !busy && !error ? <div className="notice">{notice}</div> : null}
           {error ? <div className="error" role="alert">{error}</div> : null}
           <button className="primary" type="submit" disabled={busy} aria-busy={busy}>
             {busy ? "Unlocking…" : "Unlock"}

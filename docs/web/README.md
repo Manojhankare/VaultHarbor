@@ -28,6 +28,8 @@ Account password and master password are separate forms. Tokens stay in `session
 
 Saves resend the existing wrapped vault key and any recovery fields already on the vault. They do not send `device_id`. Deletes set `deleted_at`.
 
+The vault locks after 5 minutes without a key press, click, or input, and after the tab stays hidden for 60 seconds. That lock drops the decrypted screen before it talks to the API. Unsaved edits are discarded. A shown password hides again after 30 seconds. Copying a password or a recovery key tries to overwrite the clipboard 30 seconds later. The recovery key text is hidden while that tab is in the background.
+
 ## Deploy
 
 Host `web/` as its own Vercel project. Do not change the backend project root.
@@ -40,7 +42,7 @@ Host `web/` as its own Vercel project. Do not change the backend project root.
 | Output directory | `dist` |
 | Environment | `VITE_API_BASE_URL=https://vaultharbor.manojhankare.in` |
 
-[`web/vercel.json`](../../web/vercel.json) rewrites routes to `index.html`.
+[`web/vercel.json`](../../web/vercel.json) rewrites routes to `index.html` and sends a content-security policy, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, and HSTS. Those headers apply to the deployed site, not to `npm run dev`. Redeploy the web project after changing them. The policy allows the page to call `https://vaultharbor.manojhankare.in`.
 
 Before the deployed site can call the API, append its origin to the **backend** project's `CORS_ALLOWED_ORIGINS`. Keep every origin already listed. Leave `CORS_ALLOWED_ORIGIN_REGEXES` unchanged. The extension does not use CORS. Replacing that variable is what would affect other clients.
 

@@ -55,6 +55,7 @@ Open http://localhost:3000 with the API running on port 5000. See [docs/web/READ
 ```text
 https://vaultharbor.manojhankare.in/health
 https://vaultharbor.manojhankare.in/api/docs
+https://app.vaultharbor.manojhankare.in
 ```
 
 ## Local backend

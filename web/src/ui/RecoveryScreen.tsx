@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { scheduleClipboardOverwrite } from "../clipboard";
 
 type Props = {
   email: string;
@@ -10,11 +11,21 @@ type Props = {
 export function RecoveryScreen({ email, recoveryKey, onContinue, onLogout }: Props) {
   const [saved, setSaved] = useState(false);
   const [copyNote, setCopyNote] = useState<string | null>(null);
+  const [concealed, setConcealed] = useState(document.hidden);
+
+  useEffect(() => {
+    function onVisibility() {
+      setConcealed(document.hidden);
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   async function copyKey() {
     try {
       await navigator.clipboard.writeText(recoveryKey);
       setCopyNote("Copied.");
+      scheduleClipboardOverwrite();
     } catch {
       setCopyNote("Select the key and copy it manually.");
     }
@@ -35,7 +46,11 @@ export function RecoveryScreen({ email, recoveryKey, onContinue, onLogout }: Pro
         <p>
           This key can reset your master password. This site will not show it again. Store it somewhere offline.
         </p>
-        <div className="recovery">{recoveryKey}</div>
+        {concealed ? (
+          <p className="muted">Hidden while this tab is in the background.</p>
+        ) : (
+          <div className="recovery">{recoveryKey}</div>
+        )}
         <div className="row">
           <button type="button" className="ghost" onClick={() => void copyKey()}>
             Copy key

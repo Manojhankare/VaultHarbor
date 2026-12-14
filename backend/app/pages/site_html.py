@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 SITE_URL = "https://vaultharbor.manojhankare.in"
+WEB_APP_URL = "https://app.vaultharbor.manojhankare.in"
 GITHUB_REPO = "https://github.com/Manojhankare/VaultHarbor"
 GITHUB_RELEASES = "https://github.com/Manojhankare/VaultHarbor/releases"
 # Served by Flask pages blueprint (synced from extension generate-icons.mjs).
@@ -1638,6 +1639,7 @@ def hero_section_html() -> str:
               {download_svg}
               Get the extension
             </a>
+            <a class="btn-secondary" href="{WEB_APP_URL}">Log in</a>
             <a class="btn-secondary" href="#about">Learn more</a>
           </div>
           <div class="hero-availability">
@@ -2124,6 +2126,7 @@ def nav_html(active: str = "") -> str:
         <li><a href="/#security"{cls("security")}>Security</a></li>
         <li><a href="/faq"{cls("faq")}>FAQ</a></li>
         <li><a href="/#support">Support</a></li>
+        <li><a href="{WEB_APP_URL}">Log in</a></li>
         <li><a href="/#install" class="nav-cta">Install</a></li>
       </ul>
     </div>
@@ -2139,6 +2142,7 @@ def footer_html() -> str:
         VaultHarbor
       </div>
       <div class="footer-links">
+        <a href="{WEB_APP_URL}">Log in</a>
         <a href="/faq">FAQ</a>
         <a href="/privacy">Privacy Policy</a>
         <a href="/terms">Terms of Service</a>

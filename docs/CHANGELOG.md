@@ -2,6 +2,15 @@
 
 All notable VaultHarbor project changes. Update this file with each significant release or deployment change.
 
+## 2026-12-14 — Home page link to the web vault
+
+- The marketing site nav, hero, and footer link to `https://app.vaultharbor.manojhankare.in` so people can sign in without the extension
+
+## 2026-12-14 — Web vault lock and headers
+
+- The site locks after 5 idle minutes or 60 seconds in a background tab, and hides a shown password after 30 seconds
+- Deployed pages send a strict content-security policy, frame denial, `nosniff`, `no-referrer`, and HSTS. Backend and extension code are unchanged
+
 ## 2026-12-12 — Web vault prototype
 
 - New `web/` Vite app: sign in, unlock or create a vault in the browser, and view or edit logins without the extension
