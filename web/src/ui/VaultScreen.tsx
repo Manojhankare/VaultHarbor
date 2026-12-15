@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Eye, EyeOff, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { ApiError, errorText } from "../api/client";
 import { fetchVault } from "../api/vault";
 import { scheduleClipboardOverwrite } from "../clipboard";
@@ -6,12 +7,21 @@ import {
   activeLogins,
   addLogin,
   otherActiveItems,
+  isDeleted,
   textField,
   tombstoneItem,
   updateLogin,
 } from "../vault/codec";
 import { reloadDocument, saveDocument, type OpenVault } from "../vault/open-vault";
 import type { VaultItem } from "../types";
+import { Button } from "./Button";
+import { Card } from "./Card";
+import { Dialog } from "./Dialog";
+import { EmptyState } from "./EmptyState";
+import { displayUri, formatUpdated, loginCountLabel } from "./format";
+import { TextArea, TextField } from "./TextField";
+import { Toast } from "./Toast";
+import { VaultShell } from "./VaultShell";
 
 type Draft = {
   source: VaultItem | null;
@@ -21,6 +31,11 @@ type Draft = {
   uri: string;
   notes: string;
 };
+
+type Pending =
+  | { kind: "lock" }
+  | { kind: "switch"; item: VaultItem | null }
+  | { kind: "delete" };
 
 type Props = {
   email: string;
@@ -44,14 +59,25 @@ function draftFrom(item: VaultItem | null): Draft {
   };
 }
 
+function itemMeta(item: VaultItem): string {
+  const username = textField(item, "username");
+  const domain = displayUri(textField(item, "uri"));
+  if (username && domain) return `${username} · ${domain}`;
+  return username || domain || "No username";
+}
+
 export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
   const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [toastTone, setToastTone] = useState<"success" | "danger">("success");
   const saving = useRef(false);
   const onLockRef = useRef(onLock);
   onLockRef.current = onLock;
@@ -61,6 +87,7 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
     const hiddenMs = 60 * 1000;
     let hiddenTimer: number | undefined;
 
+    // Idle and hidden-tab locks are immediate. They do not wait for a confirm dialog.
     function lockNow() {
       void onLockRef.current("Locked after inactivity. Unsaved edits were discarded.");
     }
@@ -100,22 +127,34 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
     return () => window.clearTimeout(timer);
   }, [showPassword]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   const logins = useMemo(
     () => activeLogins(open.document.items, query),
     [open.document.items, query]
   );
   const others = useMemo(() => otherActiveItems(open.document.items), [open.document.items]);
-  const hasLogins = activeLogins(open.document.items, "").length > 0;
+  const loginCount = useMemo(() => activeLogins(open.document.items, "").length, [open.document.items]);
+  const hasLogins = loginCount > 0;
+  const selected = useMemo(
+    () => open.document.items.find((item) => item.id === selectedId && !isDeleted(item)) ?? null,
+    [open.document.items, selectedId]
+  );
 
-  async function copyValue(label: string, value: string) {
+  async function copyValue(label: "username" | "password", value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(label);
+      setToastTone("success");
+      setToast("Copied.");
       if (label === "password") scheduleClipboardOverwrite();
     } catch {
-      setCopied("copy-failed");
+      setToastTone("danger");
+      setToast("Select the value and copy it.");
     }
-    window.setTimeout(() => setCopied(null), 1500);
   }
 
   function isDirty(value: Draft): boolean {
@@ -129,15 +168,79 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
     );
   }
 
-  function openDraft(next: Draft | null) {
-    if (draft && isDirty(draft) && !window.confirm("Discard the unsaved login?")) return;
-    setDraft(next);
-    setConfirmDelete(false);
+  const detailRef = useRef<HTMLElement>(null);
+  const detailKey = editing ? `edit:${draft?.source?.id ?? "new"}` : (selectedId ?? "");
+
+  function showItem(item: VaultItem | null) {
+    setSelectedId(item?.id ?? null);
+    setEditing(false);
+    setDraft(null);
+    setPending(null);
     setShowPassword(false);
     setError(null);
   }
 
-  async function persist(nextItemsDocument: OpenVault["document"]) {
+  function showNew() {
+    setSelectedId(null);
+    setDraft(draftFrom(null));
+    setEditing(true);
+    setPending(null);
+    setShowPassword(false);
+    setError(null);
+  }
+
+  useEffect(() => {
+    const panel = detailRef.current;
+    if (!panel || !detailKey) return;
+    const wide = window.matchMedia("(min-width: 1200px)").matches;
+    if (wide) {
+      panel.scrollTop = 0;
+      return;
+    }
+    panel.scrollIntoView({ block: "start" });
+  }, [detailKey]);
+
+  function selectItem(item: VaultItem) {
+    if (editing && draft?.source?.id === item.id) return;
+    if (editing && draft && isDirty(draft)) {
+      setPending({ kind: "switch", item });
+      return;
+    }
+    showItem(item);
+  }
+
+  function startNew() {
+    if (editing && draft && isDirty(draft)) {
+      setPending({ kind: "switch", item: null });
+      return;
+    }
+    showNew();
+  }
+
+  function startEdit() {
+    if (!selected) return;
+    setDraft(draftFrom(selected));
+    setEditing(true);
+    setShowPassword(false);
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setDraft(null);
+    setShowPassword(false);
+    setError(null);
+  }
+
+  function requestLock() {
+    if (editing && draft && isDirty(draft)) {
+      setPending({ kind: "lock" });
+      return;
+    }
+    void onLock();
+  }
+
+  async function persist(nextItemsDocument: OpenVault["document"], viewId: string | null) {
     if (saving.current || open.conflict) return;
     saving.current = true;
     setBusy(true);
@@ -145,8 +248,10 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
     try {
       const saved = await saveDocument(open, nextItemsDocument);
       onOpen(saved);
+      setSelectedId(viewId);
+      setEditing(false);
       setDraft(null);
-      setConfirmDelete(false);
+      setPending(null);
       setShowPassword(false);
     } catch (err) {
       if (err instanceof ApiError && err.code === "VAULT_REVISION_CONFLICT") {
@@ -177,8 +282,10 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
       }
       const next = await reloadDocument(open, remote);
       onOpen(next);
+      setSelectedId(null);
+      setEditing(false);
       setDraft(null);
-      setConfirmDelete(false);
+      setPending(null);
     } catch (err) {
       const message = errorText(err, "Could not reload.");
       if (message.includes("vault key changed") || message.includes("wrapped key")) {
@@ -208,219 +315,326 @@ export function VaultScreen({ email, open, onOpen, onLock, onLogout }: Props) {
     const next = draft.source
       ? updateLogin(open.document, draft.source, fields)
       : addLogin(open.document, fields);
-    void persist(next);
+    const viewId = draft.source?.id ?? next.items[next.items.length - 1]?.id ?? null;
+    void persist(next, viewId);
   }
 
-  return (
-    <div className="app">
-      <header className="top">
-        <div>
-          <h1>Vault</h1>
-          <p className="muted">{email}</p>
-        </div>
-        <div className="row">
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              if (draft && isDirty(draft) && !window.confirm("Lock and discard unsaved changes?")) return;
-              void onLock();
-            }}
-          >
-            Lock
-          </button>
-          <button type="button" className="ghost" onClick={() => void onLogout()}>
-            Log out
-          </button>
-        </div>
-      </header>
+  function confirmPending() {
+    if (!pending) return;
+    if (pending.kind === "lock") {
+      setPending(null);
+      void onLock();
+      return;
+    }
+    if (pending.kind === "switch") {
+      if (pending.item) showItem(pending.item);
+      else showNew();
+      return;
+    }
+    if (pending.kind === "delete" && selectedId) {
+      const id = selectedId;
+      setPending(null);
+      void persist(tombstoneItem(open.document, id), null);
+    }
+  }
 
+  const dialog =
+    pending?.kind === "lock" ? (
+      <Dialog
+        title="Lock vault"
+        description="Lock and discard unsaved changes?"
+        cancelLabel="Stay"
+        confirmLabel="Lock"
+        onClose={() => setPending(null)}
+        onConfirm={confirmPending}
+      />
+    ) : pending?.kind === "switch" ? (
+      <Dialog
+        title="Discard changes"
+        description="Discard the unsaved login?"
+        cancelLabel="Keep editing"
+        confirmLabel="Discard"
+        onClose={() => setPending(null)}
+        onConfirm={confirmPending}
+      />
+    ) : pending?.kind === "delete" ? (
+      <Dialog
+        title="Delete login"
+        description="Delete this login? It moves to the trash the extension already uses."
+        cancelLabel="Keep"
+        confirmLabel="Delete"
+        busy={busy}
+        onClose={() => setPending(null)}
+        onConfirm={confirmPending}
+      />
+    ) : null;
+
+  return (
+    <VaultShell
+      email={email}
+      countLabel={loginCountLabel(loginCount)}
+      collapsed={collapsed}
+      onToggleCollapse={() => setCollapsed((value) => !value)}
+      onLock={requestLock}
+      onLogout={onLogout}
+    >
       {open.conflict ? (
         <div className="error banner" role="alert">
           <p>This vault changed somewhere else. Reload before saving. Reload discards the edit on this page.</p>
-          <button type="button" className="ghost" onClick={() => void reload()} disabled={busy}>
+          <Button variant="outline" onClick={() => void reload()} disabled={busy}>
             Reload vault
-          </button>
+          </Button>
         </div>
       ) : null}
 
-      <div className="layout">
-        <section className="card">
-          <label>
-            Search
-            <input
+      <div className="vault-grid">
+        <Card className="vault-list-card">
+          <div className="vault-list-head">
+            <TextField
+              label="Search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={setQuery}
               placeholder="Name, username, or URL"
+              autoComplete="off"
+              spellCheck={false}
             />
-          </label>
-          <div className="row row-space">
-            <button
-              type="button"
-              className="primary"
-              onClick={() => openDraft(draftFrom(null))}
-            >
-              Add login
-            </button>
+            <div className="row row-space">
+              <Button variant="primary" onClick={startNew}>
+                <Plus size={16} aria-hidden="true" />
+                Add login
+              </Button>
+            </div>
           </div>
+          <div className="vault-list-scroll">
           {logins.length === 0 ? (
-            <p className="muted">{hasLogins ? "No logins match that search." : "No logins yet."}</p>
+            hasLogins ? (
+              <p className="muted row-space">No logins match that search.</p>
+            ) : others.length === 0 ? (
+              <EmptyState
+                icon={<KeyRound size={24} />}
+                title="No saved items yet."
+                body="Add a login to keep it in this vault. Passwords stay hidden until you choose Show."
+              />
+            ) : (
+              <p className="muted row-space">No logins yet.</p>
+            )
           ) : (
-            <ul className="list">
-              {logins.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={draft?.source?.id === item.id ? "item-active" : "item"}
-                    onClick={() => openDraft(draftFrom(item))}
-                  >
-                    <strong>{textField(item, "name") || "Untitled"}</strong>
-                    <span className="muted">
-                      {textField(item, "username") || "No username"}
-                      {textField(item, "uri") ? ` · ${textField(item, "uri")}` : ""}
-                    </span>
-                  </button>
-                </li>
-              ))}
+            <ul className="item-list">
+              {logins.map((item) => {
+                const updated = formatUpdated(item.updated_at);
+                const meta = itemMeta(item);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={selectedId === item.id ? "item-button is-active" : "item-button"}
+                      aria-pressed={selectedId === item.id}
+                      onClick={() => selectItem(item)}
+                    >
+                      <KeyRound className="item-icon" size={18} aria-hidden="true" />
+                      <span>
+                        <span className="item-name">{textField(item, "name") || "Untitled"}</span>
+                        <span className="item-meta" title={meta}>
+                          {meta}
+                        </span>
+                        {updated ? <span className="item-time">Updated {updated}</span> : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {others.length > 0 ? (
             <div className="other">
               <h2>Other items</h2>
               <p className="muted">Shown here so they stay in the vault. Edit them in the extension.</p>
-              <ul className="list">
+              <div>
                 {others.map((item) => (
-                  <li key={item.id}>
+                  <div key={item.id} className="other-row">
                     <strong>{textField(item, "name") || "Untitled"}</strong>
-                    <span className="muted">{item.type}</span>
-                  </li>
+                    <span>{item.type}</span>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           ) : null}
-        </section>
+          </div>
+        </Card>
 
-        <section className="card">
-          {draft ? (
+        <Card ref={detailRef} className="vault-detail-card">
+          {editing && draft ? (
             <form className="stack" onSubmit={saveDraft} autoComplete="off">
               <h2>{draft.source ? "Edit login" : "New login"}</h2>
-              <label>
-                Name
-                <input
-                  value={draft.name}
-                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                  required
-                />
-              </label>
-              <label>
-                Username
-                <input
-                  value={draft.username}
-                  onChange={(event) => setDraft({ ...draft, username: event.target.value })}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              <div className="row">
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void copyValue("username", draft.username)}
-                  disabled={!draft.username}
-                >
-                  Copy username
-                </button>
-              </div>
-              <label>
-                Password
-                <span className="secret">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={draft.password}
-                    onChange={(event) => setDraft({ ...draft, password: event.target.value })}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <button type="button" className="ghost" onClick={() => setShowPassword((value) => !value)}>
-                    {showPassword ? "Hide" : "Show"}
-                  </button>
-                </span>
-              </label>
-              <div className="row">
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void copyValue("password", draft.password)}
-                  disabled={!draft.password}
-                >
-                  Copy password
-                </button>
-                {copied === "username" || copied === "password" ? <span className="muted">Copied.</span> : null}
-                {copied === "copy-failed" ? <span className="muted">Select the value and copy it.</span> : null}
-              </div>
-              <label>
-                URL
-                <input
-                  value={draft.uri}
-                  onChange={(event) => setDraft({ ...draft, uri: event.target.value })}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              <label>
-                Notes
-                <textarea
-                  value={draft.notes}
-                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-                />
-              </label>
-              {error ? <div className="error" role="alert">{error}</div> : null}
-              <div className="row">
-                <button className="primary" type="submit" disabled={busy || open.conflict}>
-                  {busy ? "Saving…" : "Save"}
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => {
-                    setDraft(null);
-                    setConfirmDelete(false);
-                    setError(null);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-              {draft.source ? (
-                confirmDelete ? (
-                  <div className="notice">
-                    <p>Delete this login? It moves to the trash the extension already uses.</p>
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="danger"
-                        disabled={busy || open.conflict}
-                        onClick={() => void persist(tombstoneItem(open.document, draft.source!.id))}
-                      >
-                        Confirm delete
-                      </button>
-                      <button type="button" className="ghost" onClick={() => setConfirmDelete(false)}>
-                        Keep
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button type="button" className="danger" onClick={() => setConfirmDelete(true)}>
-                    Delete
-                  </button>
-                )
+              <TextField
+                label="Name"
+                value={draft.name}
+                onChange={(name) => setDraft({ ...draft, name })}
+                required
+              />
+              <TextField
+                label="Username"
+                value={draft.username}
+                onChange={(username) => setDraft({ ...draft, username })}
+                autoComplete="off"
+                spellCheck={false}
+                action={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void copyValue("username", draft.username)}
+                    disabled={!draft.username}
+                    aria-label="Copy username"
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    Copy
+                  </Button>
+                }
+              />
+              <TextField
+                label="Password"
+                type="password"
+                value={draft.password}
+                onChange={(password) => setDraft({ ...draft, password })}
+                revealed={showPassword}
+                onToggleReveal={() => setShowPassword((value) => !value)}
+                autoComplete="off"
+                spellCheck={false}
+                action={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void copyValue("password", draft.password)}
+                    disabled={!draft.password}
+                    aria-label="Copy password"
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    Copy
+                  </Button>
+                }
+              />
+              <TextField
+                label="URL"
+                value={draft.uri}
+                onChange={(uri) => setDraft({ ...draft, uri })}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <TextArea
+                label="Notes"
+                value={draft.notes}
+                onChange={(notes) => setDraft({ ...draft, notes })}
+                rows={3}
+              />
+              {error ? (
+                <div className="error" role="alert">
+                  {error}
+                </div>
               ) : null}
+              <div className="row">
+                <Button type="submit" variant="primary" loading={busy} loadingLabel="Saving…" disabled={open.conflict}>
+                  Save
+                </Button>
+                <Button variant="ghost" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+              </div>
             </form>
+          ) : selected ? (
+            <div className="stack">
+              <p className="view-kicker">Login</p>
+              <h2>{textField(selected, "name") || "Untitled"}</h2>
+              {formatUpdated(selected.updated_at) ? (
+                <p className="view-kicker">Updated {formatUpdated(selected.updated_at)}</p>
+              ) : null}
+              <div className="view-field">
+                <div className="field-label-row">
+                  <span className="view-label">Username</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void copyValue("username", textField(selected, "username"))}
+                    disabled={!textField(selected, "username")}
+                    aria-label="Copy username"
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    Copy
+                  </Button>
+                </div>
+                <p className="view-value">{textField(selected, "username") || "No username"}</p>
+              </div>
+              <div className="view-field">
+                <div className="field-label-row">
+                  <span className="view-label">Password</span>
+                  <div className="row">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowPassword((value) => !value)}
+                      disabled={!textField(selected, "password")}
+                      aria-pressed={showPassword}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                      {showPassword ? "Hide" : "Show"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void copyValue("password", textField(selected, "password"))}
+                      disabled={!textField(selected, "password")}
+                      aria-label="Copy password"
+                    >
+                      <Copy size={16} aria-hidden="true" />
+                      Copy
+                    </Button>
+                  </div>
+                </div>
+                <p className={showPassword ? "view-value" : "view-secret"}>
+                  {textField(selected, "password") ? (showPassword ? textField(selected, "password") : "••••••••") : "No password"}
+                </p>
+              </div>
+              <div className="view-field">
+                <span className="view-label">URL</span>
+                <p className="view-value">{textField(selected, "uri") || "No URL"}</p>
+              </div>
+              {textField(selected, "notes") ? (
+                <div className="view-field">
+                  <span className="view-label">Notes</span>
+                  <p className="view-value view-notes">{textField(selected, "notes")}</p>
+                </div>
+              ) : null}
+              {error ? (
+                <div className="error" role="alert">
+                  {error}
+                </div>
+              ) : null}
+              <div className="row">
+                <Button variant="primary" onClick={startEdit}>
+                  <Pencil size={16} aria-hidden="true" />
+                  Edit
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => setPending({ kind: "delete" })}
+                  disabled={busy || open.conflict}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  Delete
+                </Button>
+              </div>
+            </div>
           ) : (
-            <p className="muted">Select a login, or add one. Passwords stay hidden until you choose Show.</p>
+            <EmptyState
+              icon={<KeyRound size={24} />}
+              title="Select a login"
+              body="Select a login to view it. Passwords stay hidden until you choose Show."
+            />
           )}
-        </section>
+        </Card>
       </div>
-    </div>
+      {dialog}
+      <Toast message={toast} tone={toastTone} />
+    </VaultShell>
   );
 }

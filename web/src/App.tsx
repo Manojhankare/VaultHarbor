@@ -5,8 +5,11 @@ import { fetchVault } from "./api/vault";
 import { loadSession } from "./session";
 import type { KdfDescriptor, RemoteVault } from "./types";
 import { AuthScreen } from "./ui/AuthScreen";
+import { Button } from "./ui/Button";
+import { FocusedScreen } from "./ui/FocusedScreen";
 import { RecoveryScreen } from "./ui/RecoveryScreen";
 import { SetupScreen } from "./ui/SetupScreen";
+import { Skeleton } from "./ui/Skeleton";
 import { UnlockScreen } from "./ui/UnlockScreen";
 import { VaultScreen } from "./ui/VaultScreen";
 import type { OpenVault } from "./vault/open-vault";
@@ -92,31 +95,38 @@ export function App() {
 
   if (phase.kind === "locking") {
     return (
-      <div className="app">
-        <p className="muted">Locking…</p>
-      </div>
+      <FocusedScreen title="Locking" description="The vault is being locked on this page.">
+        <p className="muted" role="status">
+          Locking…
+        </p>
+        <Skeleton />
+      </FocusedScreen>
     );
   }
 
   if (phase.kind === "boot") {
     return (
-      <div className="app">
-        <p className="muted">Loading…</p>
-      </div>
+      <FocusedScreen title="VaultHarbor" description="Loading your vault.">
+        <p className="muted" role="status">
+          Loading…
+        </p>
+        <Skeleton variant="list" />
+      </FocusedScreen>
     );
   }
 
   if (phase.kind === "offline") {
     return (
-      <div className="app">
-        <div className="card stack">
-          <h1>VaultHarbor</h1>
-          <div className="error" role="alert">{phase.message}</div>
-          <button type="button" className="primary" onClick={() => void boot()}>
+      <FocusedScreen title="VaultHarbor" description="The vault could not be reached.">
+        <div className="stack">
+          <div className="error" role="alert">
+            {phase.message}
+          </div>
+          <Button variant="primary" size="lg" onClick={() => void boot()}>
             Try again
-          </button>
+          </Button>
         </div>
-      </div>
+      </FocusedScreen>
     );
   }
 

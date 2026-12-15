@@ -9,10 +9,13 @@ web/
 ├── vercel.json              ← SPA rewrite to index.html
 ├── vite.config.ts           ← dev server port 3000
 ├── .env.example
+├── public/
+│   └── vaultharborlogo_icon.png
 └── src/
     ├── main.tsx
     ├── App.tsx              ← sign-in, unlock, setup, vault phases
-    ├── styles.css
+    ├── styles.css           ← dark/light tokens and component classes
+    ├── theme.ts             ← localStorage theme preference only
     ├── types.ts
     ├── session.ts           ← tab sessionStorage for tokens only
     ├── password.ts
@@ -32,7 +35,14 @@ web/
         ├── UnlockScreen.tsx
         ├── SetupScreen.tsx
         ├── RecoveryScreen.tsx
-        └── VaultScreen.tsx
+        ├── VaultScreen.tsx
+        ├── VaultShell.tsx   ← sidebar and toolbar
+        ├── FocusedScreen.tsx
+        ├── ThemeProvider.tsx
+        ├── Button.tsx
+        ├── TextField.tsx
+        ├── Dialog.tsx
+        └── Toast.tsx
 ```
 
 ## Save contract

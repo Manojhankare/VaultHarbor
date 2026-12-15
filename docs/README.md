@@ -30,6 +30,7 @@ VaultHarbor/
 | [Extension release](extension/RELEASE.md) | Versioning, GitHub + Chrome Web Store auto-update |
 | [Extension branding](../branding/README.md) | Master icon/logo sources and regen workflow |
 | [Web vault](web/README.md) | Browser vault prototype (login, unlock, edit) |
+| [Web design](web/DESIGN.md) | Dark and light tokens for the web vault |
 | [Changelog](CHANGELOG.md) | Notable project changes |
 | [License (MIT)](../LICENSE) | Open source terms |
 | [Contributing](../CONTRIBUTING.md) | Issues, PRs, self-hosting, attribution |

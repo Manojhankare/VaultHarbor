@@ -2,6 +2,18 @@
 
 All notable VaultHarbor project changes. Update this file with each significant release or deployment change.
 
+## 2026-12-15 — Vault list scrolls beside a fixed editor
+
+- On a wide screen the login list scrolls inside its card, and the editor stays visible while you move through a long vault
+- On a narrower screen, choosing a login scrolls the editor into view
+- The login editor is tighter, with copy actions on the username and password labels, so Save stays with the fields
+- Choosing a login opens a read-only view. Edit opens the form.
+
+## 2026-12-15 — Web vault visual system
+
+- The web vault uses the dark navy theme by default, with a light theme stored in the browser. Sign-in, unlock, setup, recovery, and the vault share the same controls.
+- Vault behavior is unchanged: local encryption, login edits, auto-lock, and clipboard clearing. Dashboard, generator, devices, and import/export are still not in this app.
+
 ## 2026-12-14 — Home page link to the web vault
 
 - The marketing site nav, hero, and footer link to `https://app.vaultharbor.manojhankare.in` so people can sign in without the extension

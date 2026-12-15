@@ -2,6 +2,9 @@ import { useState } from "react";
 import { errorText } from "../api/client";
 import { loginAccount, registerAccount } from "../api/auth";
 import { passwordValidationError } from "../password";
+import { Button } from "./Button";
+import { FocusedScreen } from "./FocusedScreen";
+import { TextField } from "./TextField";
 
 type Props = {
   onSignedIn: () => Promise<void>;
@@ -12,6 +15,8 @@ export function AuthScreen({ onSignedIn }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,85 +48,75 @@ export function AuthScreen({ onSignedIn }: Props) {
     }
   }
 
+  function switchMode(next: "login" | "register") {
+    setMode(next);
+    setError(null);
+    setShowPassword(false);
+    setShowConfirm(false);
+  }
+
   return (
-    <div className="app">
-      <header className="top">
-        <div>
-          <h1>VaultHarbor</h1>
-          <p className="muted">Sign in to view your vault in this browser.</p>
-        </div>
-      </header>
-      <form className="card stack" onSubmit={(event) => void submit(event)}>
+    <FocusedScreen
+      title={mode === "register" ? "Create account" : "Sign in"}
+      description="This is your account password. The master password is a second step and stays in this browser. A new tab starts signed out."
+    >
+      <form className="stack" onSubmit={(event) => void submit(event)}>
         <div className="row">
-          <button
-            type="button"
-            className={mode === "login" ? "primary" : "ghost"}
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
-          >
+          <Button variant={mode === "login" ? "primary" : "ghost"} onClick={() => switchMode("login")}>
             Sign in
-          </button>
-          <button
-            type="button"
-            className={mode === "register" ? "primary" : "ghost"}
-            onClick={() => {
-              setMode("register");
-              setError(null);
-            }}
-          >
+          </Button>
+          <Button variant={mode === "register" ? "primary" : "ghost"} onClick={() => switchMode("register")}>
             Create account
-          </button>
+          </Button>
         </div>
-        <p className="muted">
-          This is your account password. The master password is a second step and stays in this browser.
-          A new tab starts signed out.
-        </p>
-        <label>
-          Email
-          <input
-            type="email"
-            autoComplete="username"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-            spellCheck={false}
-          />
-        </label>
-        <label>
-          Account password
-          <input
-            type="password"
-            autoComplete={mode === "register" ? "new-password" : "current-password"}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-        </label>
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={setEmail}
+          required
+          spellCheck={false}
+        />
+        <TextField
+          label="Account password"
+          type="password"
+          autoComplete={mode === "register" ? "new-password" : "current-password"}
+          value={password}
+          onChange={setPassword}
+          revealed={showPassword}
+          onToggleReveal={() => setShowPassword((value) => !value)}
+          required
+          spellCheck={false}
+        />
         {mode === "register" ? (
           <>
-            <label>
-              Confirm account password
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-                required
-              />
-            </label>
+            <TextField
+              label="Confirm account password"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={setConfirm}
+              revealed={showConfirm}
+              onToggleReveal={() => setShowConfirm((value) => !value)}
+              required
+              spellCheck={false}
+            />
             <ul className="rules">
               <li>At least 12 characters</li>
               <li>Uppercase, lowercase, a digit, and a special character</li>
             </ul>
           </>
         ) : null}
-        {error ? <div className="error" role="alert">{error}</div> : null}
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? "Working…" : mode === "register" ? "Create account" : "Sign in"}
-        </button>
+        {error ? (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        <Button type="submit" variant="primary" size="lg" loading={busy} loadingLabel="Working…">
+          {mode === "register" ? "Create account" : "Sign in"}
+        </Button>
       </form>
-    </div>
+    </FocusedScreen>
   );
 }

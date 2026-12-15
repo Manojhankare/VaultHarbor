@@ -24,6 +24,8 @@ Default API URL is `http://localhost:5000`. Override it with `VITE_API_BASE_URL`
 - Search, show, copy, add, edit, and soft-delete logins.
 - Leave notes, cards, and other item types in the blob. They are listed by name and type only.
 
+The interface is dark by default, with a light theme stored only in this browser. See [design notes](DESIGN.md). The layout change does not add a dashboard, generator, devices page, or import/export.
+
 Account password and master password are separate forms. Tokens stay in `sessionStorage` for the current tab. The decrypted key stays in memory. Logout sends this tab's refresh token with `all_devices` false.
 
 Saves resend the existing wrapped vault key and any recovery fields already on the vault. They do not send `device_id`. Deletes set `deleted_at`.

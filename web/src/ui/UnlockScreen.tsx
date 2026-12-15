@@ -2,6 +2,9 @@ import { useState } from "react";
 import { errorText } from "../api/client";
 import type { KdfDescriptor, RemoteVault } from "../types";
 import { unlockExisting, type OpenVault } from "../vault/open-vault";
+import { Button } from "./Button";
+import { FocusedScreen } from "./FocusedScreen";
+import { TextField } from "./TextField";
 
 type Props = {
   email: string;
@@ -14,6 +17,7 @@ type Props = {
 
 export function UnlockScreen({ email, kdf, remote, notice, onUnlocked, onLogout }: Props) {
   const [masterPassword, setMasterPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const unsupported = kdf.algorithm !== "pbkdf2-sha256" || !remote.wrapped_vault_key;
@@ -34,46 +38,42 @@ export function UnlockScreen({ email, kdf, remote, notice, onUnlocked, onLogout 
   }
 
   return (
-    <div className="app">
-      <header className="top">
-        <div>
-          <h1>Unlock vault</h1>
-          <p className="muted">{email}</p>
-        </div>
-        <button type="button" className="ghost" onClick={() => void onLogout()}>
-          Log out
-        </button>
-      </header>
+    <FocusedScreen
+      title="Unlock vault"
+      meta={email}
+      description="Enter the master password. This is not the account password you used to sign in. It is not sent to the server."
+      onLogout={onLogout}
+    >
       {unsupported ? (
-        <div className="card">
-          <p>
-            {kdf.algorithm !== "pbkdf2-sha256"
-              ? "This account uses a key derivation this site cannot unlock. Open the vault in the extension."
-              : "This vault has no wrapped key. Open it in the extension."}
-          </p>
-        </div>
+        <p>
+          {kdf.algorithm !== "pbkdf2-sha256"
+            ? "This account uses a key derivation this site cannot unlock. Open the vault in the extension."
+            : "This vault has no wrapped key. Open it in the extension."}
+        </p>
       ) : (
-        <form className="card stack" onSubmit={(event) => void submit(event)} autoComplete="off">
-          <p className="muted">
-            Enter the master password. This is not the account password you used to sign in. It is not sent to the server.
-          </p>
-          <label>
-            Master password
-            <input
-              type="password"
-              autoComplete="off"
-              value={masterPassword}
-              onChange={(event) => setMasterPassword(event.target.value)}
-              required
-            />
-          </label>
+        <form className="stack" onSubmit={(event) => void submit(event)} autoComplete="off">
+          <TextField
+            label="Master password"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={masterPassword}
+            onChange={setMasterPassword}
+            revealed={showPassword}
+            onToggleReveal={() => setShowPassword((value) => !value)}
+            required
+          />
           {notice && !busy && !error ? <div className="notice">{notice}</div> : null}
-          {error ? <div className="error" role="alert">{error}</div> : null}
-          <button className="primary" type="submit" disabled={busy} aria-busy={busy}>
-            {busy ? "Unlocking…" : "Unlock"}
-          </button>
+          {error ? (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          <Button type="submit" variant="primary" size="lg" loading={busy} loadingLabel="Unlocking…" aria-busy={busy}>
+            Unlock
+          </Button>
         </form>
       )}
-    </div>
+    </FocusedScreen>
   );
 }

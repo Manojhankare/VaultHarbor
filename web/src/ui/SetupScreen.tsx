@@ -3,6 +3,9 @@ import { ApiError, errorText } from "../api/client";
 import { passwordValidationError } from "../password";
 import type { KdfDescriptor } from "../types";
 import { createNewVault, type OpenVault } from "../vault/open-vault";
+import { Button } from "./Button";
+import { FocusedScreen } from "./FocusedScreen";
+import { TextField } from "./TextField";
 
 type Props = {
   email: string;
@@ -14,6 +17,8 @@ type Props = {
 export function SetupScreen({ email, kdf, onCreated, onLogout }: Props) {
   const [masterPassword, setMasterPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const unsupported = kdf.algorithm !== "pbkdf2-sha256";
@@ -47,55 +52,59 @@ export function SetupScreen({ email, kdf, onCreated, onLogout }: Props) {
   }
 
   return (
-    <div className="app">
-      <header className="top">
-        <div>
-          <h1>Create vault</h1>
-          <p className="muted">{email}</p>
-        </div>
-        <button type="button" className="ghost" onClick={() => void onLogout()}>
-          Log out
-        </button>
-      </header>
+    <FocusedScreen
+      title="Create vault"
+      meta={email}
+      description="Choose a master password for this vault. It encrypts your logins in this browser and is never sent to the server."
+      onLogout={onLogout}
+    >
       {unsupported ? (
-        <div className="card">
-          <p>This account uses a key derivation this site cannot set up. Open the extension.</p>
-        </div>
+        <p>This account uses a key derivation this site cannot set up. Open the extension.</p>
       ) : (
-        <form className="card stack" onSubmit={(event) => void submit(event)} autoComplete="off">
-          <p className="muted">
-            Choose a master password for this vault. It encrypts your logins in this browser and is never sent to the server.
-          </p>
-          <label>
-            Master password
-            <input
-              type="password"
-              autoComplete="off"
-              value={masterPassword}
-              onChange={(event) => setMasterPassword(event.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Confirm master password
-            <input
-              type="password"
-              autoComplete="off"
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-              required
-            />
-          </label>
+        <form className="stack" onSubmit={(event) => void submit(event)} autoComplete="off">
+          <TextField
+            label="Master password"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={masterPassword}
+            onChange={setMasterPassword}
+            revealed={showPassword}
+            onToggleReveal={() => setShowPassword((value) => !value)}
+            required
+          />
+          <TextField
+            label="Confirm master password"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={confirm}
+            onChange={setConfirm}
+            revealed={showConfirm}
+            onToggleReveal={() => setShowConfirm((value) => !value)}
+            required
+          />
           <ul className="rules">
             <li>At least 12 characters</li>
             <li>Uppercase, lowercase, a digit, and a special character</li>
           </ul>
-          {error ? <div className="error" role="alert">{error}</div> : null}
-          <button className="primary" type="submit" disabled={busy} aria-busy={busy}>
-            {busy ? "Creating vault…" : "Create vault"}
-          </button>
+          {error ? (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            loading={busy}
+            loadingLabel="Creating vault…"
+            aria-busy={busy}
+          >
+            Create vault
+          </Button>
         </form>
       )}
-    </div>
+    </FocusedScreen>
   );
 }
