@@ -9,6 +9,7 @@ type Props = {
   onConfirm: () => void;
   onClose: () => void;
   busy?: boolean;
+  confirmVariant?: "primary" | "danger";
 };
 
 export function Dialog({
@@ -19,6 +20,7 @@ export function Dialog({
   onConfirm,
   onClose,
   busy = false,
+  confirmVariant = "danger",
 }: Props) {
   const titleId = useId();
   const descriptionId = useId();
@@ -81,7 +83,7 @@ export function Dialog({
           <Button ref={cancelRef} variant="outline" onClick={() => onCloseRef.current()} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button variant="danger" onClick={onConfirm} disabled={busy}>
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={busy}>
             {confirmLabel}
           </Button>
         </div>

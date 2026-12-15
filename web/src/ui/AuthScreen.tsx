@@ -7,10 +7,11 @@ import { FocusedScreen } from "./FocusedScreen";
 import { TextField } from "./TextField";
 
 type Props = {
+  notice?: string;
   onSignedIn: () => Promise<void>;
 };
 
-export function AuthScreen({ onSignedIn }: Props) {
+export function AuthScreen({ notice, onSignedIn }: Props) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -61,6 +62,7 @@ export function AuthScreen({ onSignedIn }: Props) {
       description="This is your account password. The master password is a second step and stays in this browser. A new tab starts signed out."
     >
       <form className="stack" onSubmit={(event) => void submit(event)}>
+        {notice ? <div className="notice">{notice}</div> : null}
         <div className="row">
           <Button variant={mode === "login" ? "primary" : "ghost"} onClick={() => switchMode("login")}>
             Sign in

@@ -1,5 +1,6 @@
 import { Brand } from "./Brand";
 import { Button } from "./Button";
+import { SiteLink } from "./SiteLink";
 import { ThemeToggle } from "./ThemeToggle";
 
 type Props = {
@@ -15,7 +16,10 @@ export function FocusedScreen({ title, description, meta, onLogout, children }: 
     <div className="focused">
       <div className="focused-card">
         <div className="focused-toolbar">
-          <Brand />
+          <div className="focused-brand">
+            <Brand />
+            <SiteLink />
+          </div>
           <div className="row">
             <ThemeToggle />
             {onLogout ? (

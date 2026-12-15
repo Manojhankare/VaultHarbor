@@ -2,12 +2,31 @@
 
 All notable VaultHarbor project changes. Update this file with each significant release or deployment change.
 
+## 2026-12-16 — Link back to the website
+
+- Sign-in, unlock, setup, recovery, and the vault sidebar link to `https://vaultharbor.manojhankare.in`. The link opens in a new tab
+
+## 2026-12-16 — Trash and recovery key
+
+- The web vault sidebar has Trash. Deleted items stay for 90 days and can be restored. A deleted login can be viewed with the password hidden. Notes and cards stay name and type only
+- Security shows whether a recovery key is set. Rotate replaces it and shows the new key once. Import, export, and signing in with a recovery key are still not in the web app
+
+## 2026-12-16 — Inactivity sign-out
+
+- After 15 minutes without a key press, click, or input, the web app signs out this tab only. The vault still locks sooner, at 5 minutes, or after 1 minute with the tab hidden
+- The sign-out clock keeps running through lock, unlock, and vault setup, and stays off while the one-time recovery key is on screen
+
+## 2026-12-16 — Theme-matched scrollbars
+
+- Scrollbars in the web vault are thin, without arrow buttons, and use the theme border color in dark and light mode
+- Add login is a small plus button in the vault toolbar
+
 ## 2026-12-15 — Vault list scrolls beside a fixed editor
 
 - On a wide screen the login list scrolls inside its card, and the editor stays visible while you move through a long vault
 - On a narrower screen, choosing a login scrolls the editor into view
 - The login editor is tighter, with copy actions on the username and password labels, so Save stays with the fields
-- Choosing a login opens a read-only view. Edit opens the form.
+- Choosing a login opens a read-only view with the name, fields, and Edit and Delete actions. Edit opens the form.
 
 ## 2026-12-15 — Web vault visual system
 

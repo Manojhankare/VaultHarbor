@@ -28,8 +28,8 @@ web/
     │   ├── vault-crypto.ts  ← PBKDF2 + AES-GCM framing
     │   └── recovery.ts
     ├── vault/
-    │   ├── codec.ts         ← login edits, tombstones, search
-    │   └── open-vault.ts    ← unlock, create, save, reload
+    │   ├── codec.ts         ← login edits, trash, restore, search
+    │   └── open-vault.ts    ← unlock, create, save, recovery rotation, reload
     └── ui/
         ├── AuthScreen.tsx
         ├── UnlockScreen.tsx
@@ -37,6 +37,7 @@ web/
         ├── RecoveryScreen.tsx
         ├── VaultScreen.tsx
         ├── VaultShell.tsx   ← sidebar and toolbar
+        ├── SiteLink.tsx     ← link to the marketing site
         ├── FocusedScreen.tsx
         ├── ThemeProvider.tsx
         ├── Button.tsx
@@ -54,6 +55,7 @@ web/
 - `device_id` is omitted.
 - `client_mutation_id` is a new UUID per save.
 - Login edits copy the existing item and change name, username, password, URL, and notes.
-- Delete sets `deleted_at`.
+- Delete sets `deleted_at`. Restore clears it.
+- Recovery rotation sends a new wrap and leaves the data key unchanged.
 
 A new vault is created only after `GET /api/v1/vault` returns `VAULT_NOT_FOUND`.

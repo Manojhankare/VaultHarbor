@@ -22,15 +22,17 @@ Default API URL is `http://localhost:5000`. Override it with `VITE_API_BASE_URL`
 - Unlock an existing vault, or create an empty one when the API returns `VAULT_NOT_FOUND`.
 - Show the recovery key once and wait until it is confirmed.
 - Search, show, copy, add, edit, and soft-delete logins.
+- Show Trash and restore a deleted item. Deleted rows stay for 90 days.
+- Show whether a recovery key is set, and rotate it. The new key is shown once.
 - Leave notes, cards, and other item types in the blob. They are listed by name and type only.
 
 The interface is dark by default, with a light theme stored only in this browser. See [design notes](DESIGN.md). The layout change does not add a dashboard, generator, devices page, or import/export.
 
 Account password and master password are separate forms. Tokens stay in `sessionStorage` for the current tab. The decrypted key stays in memory. Logout sends this tab's refresh token with `all_devices` false.
 
-Saves resend the existing wrapped vault key and any recovery fields already on the vault. They do not send `device_id`. Deletes set `deleted_at`.
+Saves resend the existing wrapped vault key and any recovery fields already on the vault. They do not send `device_id`. Deletes set `deleted_at`. Restore clears it. Rotating a recovery key replaces those recovery fields after the save succeeds.
 
-The vault locks after 5 minutes without a key press, click, or input, and after the tab stays hidden for 60 seconds. That lock drops the decrypted screen before it talks to the API. Unsaved edits are discarded. A shown password hides again after 30 seconds. Copying a password or a recovery key tries to overwrite the clipboard 30 seconds later. The recovery key text is hidden while that tab is in the background.
+The vault locks after 5 minutes without a key press, click, or input, and after the tab stays hidden for 60 seconds. That lock drops the decrypted screen before it talks to the API. Unsaved edits are discarded. After 15 minutes without a key press, click, or input, this tab signs out. The clock keeps running on the vault, the locking screen, the unlock screen, and vault setup, and it does not run on the one-time recovery-key screen. Sign-out revokes only this tab's refresh token. A shown password hides again after 30 seconds. Copying a password or a recovery key tries to overwrite the clipboard 30 seconds later. The recovery key text is hidden while that tab is in the background.
 
 ## Deploy
 

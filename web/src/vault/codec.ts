@@ -54,6 +54,18 @@ export function otherActiveItems(items: VaultItem[]): VaultItem[] {
   return items.filter((item) => item.type !== "login" && !isDeleted(item));
 }
 
+export function deletedItems(items: VaultItem[], query: string): VaultItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (!isDeleted(item)) return false;
+    if (q === "") return true;
+    const hay = [textField(item, "name"), textField(item, "username"), textField(item, "uri")]
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+}
+
 export function addLogin(
   vault: VaultDocument,
   fields: { name: string; username: string; password: string; uri: string; notes: string }
@@ -97,13 +109,24 @@ export function updateLogin(
   };
 }
 
-/** Soft-delete. The extension trash shows rows with deleted_at. */
+/** Soft-delete. Trash shows rows with deleted_at. */
 export function tombstoneItem(vault: VaultDocument, id: string): VaultDocument {
   const now = new Date().toISOString();
   return {
     ...vault,
     items: vault.items.map((item) =>
       item.id === id ? { ...item, deleted_at: now, updated_at: now } : item
+    ),
+  };
+}
+
+/** Clear deleted_at so the item returns to the vault. */
+export function restoreItem(vault: VaultDocument, id: string): VaultDocument {
+  const now = new Date().toISOString();
+  return {
+    ...vault,
+    items: vault.items.map((item) =>
+      item.id === id ? { ...item, deleted_at: null, updated_at: now } : item
     ),
   };
 }

@@ -122,14 +122,16 @@ export async function createNewVault(
   };
 }
 
-export async function saveDocument(open: OpenVault, document: VaultDocument): Promise<OpenVault> {
+async function putOpen(
+  open: OpenVault,
+  document: VaultDocument,
+  recovery: RecoveryFields | null
+): Promise<OpenVault> {
   if (open.conflict) {
     throw new Error("This vault changed somewhere else. Reload it before saving.");
   }
   const encrypted = await encryptVault(open.dek, serializeVault(document));
-  const saved = await putVault(
-    buildPutBody(encrypted, open.wrappedVaultKey, open.revision, open.recovery)
-  );
+  const saved = await putVault(buildPutBody(encrypted, open.wrappedVaultKey, open.revision, recovery));
   if (saved.wrapped_vault_key && saved.wrapped_vault_key !== open.wrappedVaultKey) {
     throw new Error("The vault key changed on another device. Lock and unlock again.");
   }
@@ -137,9 +139,18 @@ export async function saveDocument(open: OpenVault, document: VaultDocument): Pr
     ...open,
     document,
     revision: saved.revision,
-    recovery: recoveryFromRemote(saved) ?? open.recovery,
+    recovery: recoveryFromRemote(saved) ?? recovery,
     conflict: false,
   };
+}
+
+export async function saveDocument(open: OpenVault, document: VaultDocument): Promise<OpenVault> {
+  return putOpen(open, document, open.recovery);
+}
+
+/** Replace the recovery wrap. The previous key stops working only after this save succeeds. */
+export async function saveRecovery(open: OpenVault, recovery: RecoveryFields): Promise<OpenVault> {
+  return putOpen(open, open.document, recovery);
 }
 
 export async function reloadDocument(open: OpenVault, remote: RemoteVault): Promise<OpenVault> {

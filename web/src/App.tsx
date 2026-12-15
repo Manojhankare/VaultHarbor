@@ -17,16 +17,19 @@ import type { OpenVault } from "./vault/open-vault";
 type Phase =
   | { kind: "boot" }
   | { kind: "offline"; message: string }
-  | { kind: "auth" }
+  | { kind: "auth"; notice?: string }
   | { kind: "unlock"; email: string; kdf: KdfDescriptor; remote: RemoteVault; notice?: string }
   | { kind: "setup"; email: string; kdf: KdfDescriptor }
   | { kind: "recovery"; email: string; recoveryKey: string; open: OpenVault }
   | { kind: "locking"; email: string; notice?: string }
   | { kind: "vault"; email: string; open: OpenVault; session: number };
 
+const SIGN_OUT_IDLE_MS = 15 * 60 * 1000;
+
 export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: "boot" });
   const sessionRef = useRef(0);
+  const logoutRef = useRef<(notice?: string) => Promise<void>>(async () => {});
 
   function showVault(email: string, open: OpenVault) {
     setPhase({ kind: "vault", email, open, session: sessionRef.current });
@@ -62,13 +65,18 @@ export function App() {
     void boot();
   }, []);
 
-  async function logout() {
+  async function logout(notice?: string) {
+    sessionRef.current += 1;
+    const generation = sessionRef.current;
     await logoutThisTab();
-    setPhase({ kind: "auth" });
+    if (sessionRef.current !== generation) return;
+    setPhase(notice ? { kind: "auth", notice } : { kind: "auth" });
   }
+  logoutRef.current = logout;
 
   async function lock(notice?: string) {
     sessionRef.current += 1;
+    const generation = sessionRef.current;
     let locking = false;
     setPhase((current) => {
       if (current.kind !== "vault" && current.kind !== "recovery") return current;
@@ -79,12 +87,14 @@ export function App() {
     try {
       const user = await fetchMe();
       const remote = await fetchVault();
+      if (sessionRef.current !== generation) return;
       if (!remote) {
         setPhase({ kind: "setup", email: user.email, kdf: user.kdf });
         return;
       }
       setPhase({ kind: "unlock", email: user.email, kdf: user.kdf, remote, notice });
     } catch (err) {
+      if (sessionRef.current !== generation) return;
       if (!loadSession()) {
         setPhase({ kind: "auth" });
         return;
@@ -92,6 +102,36 @@ export function App() {
       setPhase({ kind: "offline", message: errorText(err, "Could not lock the vault.") });
     }
   }
+
+  const idleSignOut =
+    phase.kind === "vault" ||
+    phase.kind === "locking" ||
+    phase.kind === "unlock" ||
+    phase.kind === "setup";
+
+  useEffect(() => {
+    if (!idleSignOut) return;
+    let timer = window.setTimeout(() => {
+      void logoutRef.current("Signed out after inactivity.");
+    }, SIGN_OUT_IDLE_MS);
+
+    function onActivity() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void logoutRef.current("Signed out after inactivity.");
+      }, SIGN_OUT_IDLE_MS);
+    }
+
+    window.addEventListener("keydown", onActivity);
+    window.addEventListener("pointerdown", onActivity);
+    window.addEventListener("input", onActivity);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onActivity);
+      window.removeEventListener("pointerdown", onActivity);
+      window.removeEventListener("input", onActivity);
+    };
+  }, [idleSignOut]);
 
   if (phase.kind === "locking") {
     return (
@@ -133,6 +173,7 @@ export function App() {
   if (phase.kind === "auth") {
     return (
       <AuthScreen
+        notice={phase.notice}
         onSignedIn={async () => {
           try {
             await enterAccount();
@@ -202,6 +243,10 @@ export function App() {
         await lock(notice);
       }}
       onLogout={logout}
+      onRecoveryKey={(open, recoveryKey) => {
+        if (sessionRef.current !== vaultSession) return;
+        setPhase({ kind: "recovery", email: phase.email, recoveryKey, open });
+      }}
     />
   );
 }
